@@ -23,7 +23,7 @@ dependencies = [
     # bandaid comes from the origin2sl fork, pinned to one commit on its
     # origin-support branch (Origin instrument profile). Move the pin forward
     # deliberately; switch back to upstream bandaid once the changes merge there.
-    "bandaid @ git+https://github.com/munkacsymj/bandaid@d36f332cc014ffcf40c539fb2e567fad8e19c303",
+    "bandaid @ git+https://github.com/munkacsymj/bandaid@67c74d17746e348b8dc13bd4a264c802ea4a96e8",
 ]
 
 [project.scripts]

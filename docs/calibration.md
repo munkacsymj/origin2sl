@@ -115,6 +115,163 @@ value, and nothing above it. The bandaid profile currently uses one value, 50,00
 for all colors. That's safe for both data sets but throws away the top 15–25% of the
 range.
 
+### 2.1 Older firmware (1.0.4194) applies white balance to every frame
+
+Measured on `Stephan's_Quintet_08-06-24_00_18_13` (2024): 36 lights, `bias09.fits`,
+`dark09.fits` and `flat.fits`. These files are 3056×2048, a different sensor from
+the 2026 sample, and their FITS headers hold nothing beyond the basic layout keywords:
+no `BAYERPAT`, `ISOSPEED`, `EXPTIME` or `TIMEZONE`.
+
+**The factors are recorded in `info.json`.** Its `captureParams` hold `redBalance` 78,
+`greenBalance` 58 and `blueBalance` 120. Relative to green, those match the bias
+exactly:
+
+| Color | From `info.json` | Bias median ratio | Bayer position |
+|---|---|---|---|
+| Blue | 120/58 = 2.069 | 2.069 | (0,0) |
+| Green | 1 | 1 | (0,1), (1,0) |
+| Red | 78/58 = 1.345 | 1.344 | (1,1) |
+
+So the pattern is **BGGR**. The bias's noise scales by the same factors (spread ÷
+median is 0.0084–0.0087 in every color), so the factor is applied after the pedestal.
+
+**The lights and the dark carry the same factors.** Three independent tests:
+
+1. *Hot pixels.* Dark current doesn't depend on the color filter, so hot-pixel
+   heights per color show the multiplier. At the 99.9th percentile, relative to
+   green: dark blue 1.98, red 1.44; lights blue 2.00, red 1.40.
+2. *Lights compared with the dark, pixel by pixel.* At the dark's hot pixels, the
+   light's height ÷ the dark's height is the same in every color (median 0.40–0.42),
+   so both went through the same scaling.
+3. *Sky noise.* Multiplying a color by `w` multiplies variance ÷ signal by `w`. From
+   Light01/Light02, relative to green: blue 2.20, red 1.42 (expected 2.07 and 1.34;
+   read noise, also multiplied by `w²`, pushes them slightly higher).
+
+So in this firmware each color's **effective gain is the sensor's gain divided by
+that color's factor**, which is what per-color gain measurements on 2024-era data
+find.
+
+**The ceilings follow from the factors.** If the factors are the balance values ÷ 64
+(blue 1.875, green 0.906, red 1.219), green tops out at 65,535 × 58/64 ≈ 59,391, within
+7 ADU of the observed 59,384. Blue and red would go past 65,535, so the 16-bit clip
+stops them first. The ÷ 64 base fits well but isn't proven.
+
+**`dark09.fits` is already bias-subtracted, with negatives clipped to zero.** 86% of
+its pixels are exactly 0. Subtracting the bias from it again would remove the
+pedestal twice. The clipping also lifts the dark's average slightly, because its
+negative noise is gone.
+
+**The two green positions differ in hot pixels.** At the 99.9th percentile, (1,0) is
+about 30% higher than (0,1), in both the dark and the lights. Their balance factor
+and bias medians are the same, so this is probably a sensor property, not white
+balance.
+
+**Fitting the factor from the histogram comb doesn't work.** The comb shows that a
+multiplier is present, but several factors fit it about equally well. The hot-pixel
+and noise tests are the reliable ones.
+
+**The 2026 firmware has no balance settings.** The sample's `info.json`
+`captureParams` hold only `autoExposure`, `binning`, `exposure`, `iso` and
+`temperature`, plus `bayer: gbrg`. That fits everything measured in the 2026 frames:
+equal bias medians, equal hot-pixel heights, and one ceiling for every color. When
+these firmware versions changed hasn't been established.
+
+**What an old-firmware profile needs:**
+
+- the Bayer pattern (BGGR), since the header doesn't give it;
+- per-color gain `g_G × 58 / balance_c`, where `g_G` is green's gain, with the balance
+  values read from `info.json`;
+- per-color raw ceilings, or `"auto"` (3.5);
+- a dark treated as already bias-subtracted (3.4 and section 4);
+- the time zone and other metadata from somewhere other than the header.
+
+### 2.2 A second telescope: the Dwarf Mini fits the same pattern
+
+To check that the model isn't Origin-specific, the same tests were run on Dwarf Mini
+data (firmware 1.1.5.2, IMX662 sensor, 1920×1080, RGGB). The frames were X Ari, 10 s
+at gain 60, 2026-11-22, shared through the AAVSO Smart Telescope Working Group with a
+README from the observer. Tested: the vendor bias and flat (gain 2), the six library
+darks (10 s, gain 60, 12 °C) and 10 consecutive lights.
+
+| Test | Dwarf Mini result |
+|---|---|
+| Pedestal per color | about 200 in all four colors, in the darks and the lights. The vendor bias is about 199.5 everywhere with a spread of 0.5 ADU, so it is a heavily averaged master. |
+| Hot pixels per color in the dark (99th / 99.9th / 99.99th percentile above neighbors) | R 3.0 / 7.0 / 17.5; G 3.0 / 7.0 / 19.3 and 3.0 / 7.0 / 17.5; B 3.0 / 7.0 / 18.5 |
+| Light ÷ dark at hot pixels | 0.95–1.02 in every color (gain, exposure and temperature all match, so 1.0 is expected) |
+| Gain per color, from consecutive light pairs | R 1.12; G 1.17 and 1.16; B 1.11 e-/ADU, using the README's read noise of about 2.8 ADU. The observer's photon-transfer value is 1.18. |
+| Value steps | 1 ADU; values 0–4,095, all used. No quantization like the Origin's ×25. |
+| Ceiling per color | R and G pile up at 4,095, the 12-bit limit. B never got above 3,850 in these frames. |
+| Telescope-side calibration | none: hot pixels appear in the lights at full strength |
+
+So the Dwarf Mini behaves like the 2026 Origin: **no per-color factors, one gain, one
+ceiling for every color, and genuinely raw frames.** The flat's channel ratios (R 0.61
+and B 0.56 of green, after subtracting the bias) are the sensor's own color response,
+not multipliers. The pedestal, the hot pixels and the noise all show the same
+conversion in every color.
+
+Other points:
+
+- The flat varies only ±3–4% across the field, and dark current is tiny (7 ADU at the
+  99.9th percentile). That is probably why image2sl's flat-scaled saturation rule
+  (3.5) worked well enough on this telescope: with a nearly flat field, the
+  approximation barely matters.
+- The flat and bias are taken at gain 2, the lights at gain 60. That doesn't matter
+  for the flat's shape, and the pedestal is about 200 at both gains.
+- The six library darks are nearly identical (the difference of two has a spread of
+  only 0.3 ADU), probably copies of one master. Read noise can't be measured from
+  them.
+- The observer's README calibrates exactly as section 3 proposes: bias subtracted from
+  the flat, each Bayer channel normalized to its own median, then
+  `(raw − dark) / flat`.
+- Not calibration, but needed for its bandaid profile: `DATE-OBS` is the **end** of the
+  exposure, in local time, with no time-zone keyword.
+
+### 2.3 What Celestron's release notes say
+
+Celestron lists every Origin firmware release at
+<https://www.celestron.com/pages/origin-release-notes> (read 2026-11-30: stable
+releases 1.0.4192 to 1.5.6286, beta 1.6.6328). The entries that bear on calibration
+and file handling:
+
+| Version (beta first, if earlier) | Release note | Meaning for origin2sl |
+|---|---|---|
+| 1.0.4194 | — | The 2024 data set (2.1): before every header change below, hence its sparse FITS headers |
+| 1.2.5029 | "FITS file now contain more useful header information for post processing" | Probably where `MOUNT`, `BAYERPAT`, `EXPTIME` and the rest arrived |
+| 1.2.5029 | "Subtract bias from flat during calibration" | A change to the telescope's own stacking. The saved 2026 `flat.fits` still contains the pedestal, so origin2sl must still subtract it (3.2). |
+| 1.2.5139 | "Correct FITS image orientation" | The image orientation changed, which can change the Bayer pattern. (BGGR mirrored left to right is GBRG, the 2026 pattern, but the two data sets also use different sensors.) |
+| 1.2.5139 | "Ensure dark frames always contain at least four averaged subframes" | Darks are averages, matching `NSTACK` = 12 in the 2026 dark |
+| 1.2.5216 / 1.2.5227 | "Fix problem with DATE-OBS in dark and bias FITS headers being off by one month" | Before this, a dark's or bias's `DATE-OBS` is a month off. Any check on calibration age must allow for it. |
+| 1.2.5211 / 1.2.5227 | "Add camera ID to FITS files" | When `CAMERA` (bandaid's `system_id`) appeared |
+| 1.2.5282 | "Redoes calibration for 178 camera" | **Some Origins have a 178 camera** (probably the 3056×2048 sensor of the 2024 data), others the 678 ("Origin678C", 3856×2180) |
+| 1.2.5282 | "Don't save WCS info in FITS headers for calibration frames" | Darks, biases and flats carry no WCS from here on |
+| 1.2.5282 | "discard entire image directory on cancellation" | A cancelled session's folder can vanish. Beta 1.6.6328 also fixes raws from cancelled targets being deleted. The image-source layer must cope with folders disappearing or arriving incomplete. |
+
+Nothing in the notes mentions white balance, so they don't say when the per-color
+factors of 2.1 stopped. Candidates: beta 1.2.4352 ("Update QHY SDK", suggesting the
+camera uses QHY's software kit), 1.2.5029 ("Massive under the hood improvements"),
+and the color fixes in 1.2.5183 and 1.2.5195. The change may also belong to the
+camera, not the firmware: a 678 camera may never have applied it.
+
+Consequences:
+
+- An Origin profile must be chosen by **camera and firmware**, not by `MOUNT` alone:
+  the 178 and 678 cameras differ in size, plate scale, Bayer pattern and possibly
+  white balance.
+- **The camera can't be inferred from the firmware.** An Origin owner reports that
+  Celestron says owners can swap cameras, even from night to night (unconfirmed:
+  secondhand, not yet found in Celestron's documentation). So the camera is
+  identified from each frame: from `CAMERA` (model and serial, e.g.
+  `Origin678C-f27cc84275dc341b5`, present since 1.2.5227), or from the frame size
+  when `CAMERA` is missing (3856×2180 for the 678; 3056×2048, probably the 178). The
+  firmware (`CREATOR`) then only says what the firmware does to the data: headers,
+  white balance, orientation.
+- If cameras can be swapped, one telescope on one firmware version could take frames
+  with both cameras. That would settle whether the white balance of 2.1 belongs to
+  the camera or the firmware.
+- The current stable firmware (1.5.6286) is newer than the 2026 sample (1.4.6084).
+  The first data from a 1.5.x telescope should get the same tests as section 2
+  before the profile is trusted for it.
+
 ## 3. Proposed calibration
 
 ### 3.1 Dark scaled to the light's ISO and exposure
@@ -191,6 +348,16 @@ sample. Hot pixels still get scaled correctly, because `D − p` still contains 
 When the ISOs match and there is no bias, `D_L = D` exactly, and `p` is used only for
 the flat.
 
+**This fallback doesn't work on old firmware (2.1).** There the pedestal differs by
+color (5,997 / 2,898 / 2,899 / 3,896 in the 2024 bias), so one number can't stand in
+for it. A per-color median of the dark would work only if the dark still contained
+the pedestal, and the 2024 dark doesn't. So on old firmware a missing bias is a loud
+error.
+
+**A dark that is already bias-subtracted** (like `dark09.fits`) is used as `D − B`
+directly: `D_L = B + D_sub · (iso_L/iso_D) · (t_L/t_D)`. It can't be calibrated
+without a bias, since nothing else gives the pedestal.
+
 ### 3.5 Saturation
 
 #### The problem
@@ -202,7 +369,8 @@ Saturation can happen at any step of it. So a single raw number, adjusted by the
 the way image2sl does, can't describe every telescope.
 
 image2sl's `flat_scaled_saturation` divides one raw level by the mean flat value of
-each color. It was designed around the Dwarf mini. As a general rule it is
+each color. It was designed around the Dwarf mini, where the flat is nearly uniform
+(2.2), so the approximation did little harm there. As a general rule it is
 approximate in both directions: a saturated pixel with an above-average flat value
 lands below the threshold and is missed, and an unsaturated pixel with a
 below-average flat value can land above it. It also ignores the pedestal subtracted
@@ -236,30 +404,34 @@ telescope did. A star whose core was saturated in the raw frame always has
 
 #### Profile parameters for step 1
 
-| Parameter | What it covers | Origin, firmware 1.4.6084 | Origin, firmware 1.0.4194 |
-|---|---|---|---|
-| `raw_ceiling` — one value, one per color, or `"auto"` | where each color stops | 65,535 for all, or `"auto"` | about 59,384 for green, 65,535 for the others, or `"auto"` |
-| `linear_fraction` | margin below the ceiling until linearity is measured: `T_c = linear_fraction × ceiling_c` | 0.9 for now | 0.9 for now |
-| `grow_radius` | neighbors of a saturated pixel are also suspect (bandaid's Seestar code uses ±2 pixels) | 1 | 1 |
-| `frame_kind` | `raw`, `precalibrated` (the telescope already applied its own flat) or `stacked` | `raw` | `raw` |
+| Parameter | What it covers | Origin, firmware 1.4.6084 | Origin, firmware 1.0.4194 | Dwarf Mini, firmware 1.1.5.2 |
+|---|---|---|---|---|
+| `raw_ceiling` — one value, one per color, or `"auto"` | where each color stops | 65,535 for all, or `"auto"` | about 59,384 for green, 65,535 for the others, or `"auto"` | 4,095 for all, or `"auto"` |
+| `linear_fraction` | margin below the ceiling until linearity is measured: `T_c = linear_fraction × ceiling_c` | 0.9 for now | 0.9 for now | 0.9 for now |
+| `grow_radius` | neighbors of a saturated pixel are also suspect (bandaid's Seestar code uses ±2 pixels) | 1 | 1 | 1 |
+| `frame_kind` | `raw`, `precalibrated` (the telescope already applied its own flat) or `stacked` | `raw` | `raw` | `raw` |
 
-**`"auto"`: find the ceiling in each frame.** For each color, take the frame's highest
-value `M`. It is a pile-up if at least 3 pixels sit exactly on `M` and `M` has at
-least 5× the count of any of the 50 values just below it. Both Origin data sets pass
-this easily (2026: 5 to 14 pixels per frame on 65,535, with 1 or 2 on each value
-below it; 2024: several hundred). If a frame has a pile-up, its ceiling for that
-color is `M`. If not, nothing in the frame reached the ceiling, and the profile's
+**`"auto"`: find the ceiling from a folder's frames.** For each color, pool the
+counts of the highest values over all the light frames in a session folder, and take
+the highest value `M`. It is a pile-up if at least 3 pixels sit exactly on `M` and `M`
+has at least 5× the count of any of the 50 values just below it. Pooling matters: the
+Dwarf Mini has only 1.6 to 2.3 pixels per frame on 4,095, too few for a per-frame
+test, but 16 to 23 over 10 frames. The Origin data passes either way (2026: 5 to 14
+pixels per frame on 65,535, with 1 or 2 on each value below it; 2024: several hundred
+per frame). If the folder has a pile-up, that color's ceiling is `M` for every frame
+in the folder. If not, nothing in the folder reached the ceiling, and the profile's
 fallback value is used. If a pile-up lands below the profile's fallback, origin2sl
 uses the pile-up and logs a quiet warning. That catches a firmware change no one has
 noticed yet.
 
 **`frame_kind` covers the cases a per-color threshold can't:**
 
-- **`raw`** (both Origin data sets): steps 1 and 2 as written.
+- **`raw`** (both Origin data sets and the Dwarf Mini): steps 1 and 2 as written.
 - **`precalibrated`**: the telescope has already divided by its own flat, so the raw
   threshold really does vary pixel by pixel. Step 1 then uses
-  `T_c / flat_pixel`, which is the rule image2sl approximates. This is probably the
-  Dwarf mini's case (to be confirmed).
+  `T_c / flat_pixel`, which is the rule image2sl approximates. None of the three data
+  sets tested so far is precalibrated (the Dwarf Mini was the suspect; 2.2 shows its
+  frames are raw).
 - **`stacked`**: a pixel saturated in some of the subframes averages to a value below
   the ceiling, but is still corrupt. A stack can't show this. It needs either the
   subframes (bandaid's Seestar code builds its saturation mask from them) or a
@@ -302,7 +474,17 @@ Per folder, before any light is calibrated:
 
 - Exactly one dark and one flat (D6). At most one bias.
 - Every frame has the same shape and the same `BAYERPAT`; otherwise a loud error.
+- When `CAMERA` is present, the dark, bias and flat have the same `CAMERA` value
+  (model **and** serial) as the lights; otherwise a loud error. Cameras may be
+  swapped between nights (2.3), and a dark or flat from another camera, even of the
+  same model and size, is wrong for these lights. Without `CAMERA`, only the size
+  check applies.
 - `IMAGETYP` matches the file name (DARK, BIAS, FLAT); otherwise a loud error.
+  Old firmware has no `IMAGETYP`, so this check applies only when the keyword is
+  present.
+- Detect a bias-subtracted dark: if more than half of its pixels are exactly 0 (86%
+  in the 2024 dark; none in the 2026 dark), treat it as `D − B` (3.4) and log which
+  kind it was.
 - `ISOSPEED` of the dark and bias differs from the lights: dark scaled, quiet warning
   (D3).
 - `ISOSPEED` of the flat differs from the lights: quiet warning. A flat's shape
@@ -355,8 +537,10 @@ Unit tests on small synthetic arrays (milestone 4), each with known answers:
   including in the most vignetted corner.
 - Different ceilings per color (as in firmware 1.0.4194) are applied per color.
 - `grow_radius` marks the neighbors of a saturated pixel.
-- `"auto"` finds a pile-up at the right value; finds none in a frame without one and
-  falls back to the profile; and warns when a pile-up lands below the profile value.
+- `"auto"` finds a pile-up at the right value; finds one from a folder whose frames
+  each have only 1–2 pixels on the ceiling (the Dwarf Mini case); finds none in a
+  folder without one and falls back to the profile; and warns when a pile-up lands
+  below the profile value.
 - The `precalibrated` rule divides the threshold by the flat pixel by pixel.
 - Pixels saturated in the dark and bad flat pixels end at `S_cal`.
 - Each folder check in section 4 raises the right error or warning.
@@ -386,6 +570,12 @@ across the frame in each channel.
   `peak_count` would be `S_cal` minus the sky, just under the ceiling. Section 3.5
   would then have to set saturated pixels higher than `S_cal`.
 - How bandaid handles NaN pixels (3.6).
-- image2sl subtracts the bias **and** the dark when both are given. With a dark that
-  includes the pedestal (as the Origin's does), that subtracts the pedestal twice.
-  origin2sl doesn't port that behavior.
+- image2sl subtracts the bias **and** the dark when both are given. That is right for
+  a bias-subtracted dark like the 2024 one (2.1), which is probably what it was built
+  for. With a dark that includes the pedestal, like the 2026 one, it subtracts the
+  pedestal twice. origin2sl decides per dark (section 4) instead.
+- Which firmware version dropped the white balance, between 1.0.4194 and 1.4.6084.
+  Data from versions in between would settle it, and show which kind Sandhya's
+  telescope produces.
+- Whether the old firmware's absolute factors are the balance values ÷ 64 (2.1).
+  Only the ratios between colors are proven.

@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+# Local data and outputs never belong in the repo
+*.fits
+*.fit
+*.tiff
+*.star

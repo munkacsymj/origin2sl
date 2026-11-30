@@ -14,3 +14,18 @@ A local record of converted frames lets an interrupted run pick up where it stop
 
 **Status:** early development. Only save-only mode (no upload to AAVSO) is planned
 for the first release.
+
+## Development
+
+origin2sl uses [uv](https://docs.astral.sh/uv/) and needs Python 3.12 or newer.
+
+```bash
+uv sync                  # create .venv and install origin2sl plus dev tools
+uv run pytest            # run the tests
+uv run ruff check        # lint
+uv run ruff format       # format
+uv run origin2sl --help  # run the command-line program
+```
+
+CI runs the lint job and the tests on Ubuntu, Windows and macOS with Python 3.12
+and 3.13 for every pull request and every push to `main`.

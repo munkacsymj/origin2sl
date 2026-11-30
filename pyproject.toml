@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "origin2sl"
+version = "0.0.1"
+description = "Convert Celestron Origin raw frames into AAVSO starlist (.star) files"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "AAVSO STWG" }]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+]
+dependencies = [
+    "astropy",
+    "click",
+    "numpy",
+    # bandaid is added once the origin2sl fork branch exists (PLAN.md, D4).
+]
+
+[project.scripts]
+origin2sl = "origin2sl.cli:main"
+
+[project.urls]
+Repository = "https://github.com/munkacsymj/origin2sl"
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes
+    "I",        # import sorting
+    "B",        # bugbear
+    "UP",       # pyupgrade
+    "N",        # pep8-naming
+    "D",        # docstrings
+    "SIM",      # simplify
+    "PT",       # pytest style
+    "PTH",      # use pathlib
+    "RUF",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["D"]

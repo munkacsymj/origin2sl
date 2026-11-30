@@ -20,7 +20,10 @@ dependencies = [
     "astropy",
     "click",
     "numpy",
-    # bandaid is added once the origin2sl fork branch exists (PLAN.md, D4).
+    # bandaid comes from the origin2sl fork, pinned to one commit on its
+    # origin-support branch (Origin instrument profile). Move the pin forward
+    # deliberately; switch back to upstream bandaid once the changes merge there.
+    "bandaid @ git+https://github.com/munkacsymj/bandaid@d36f332cc014ffcf40c539fb2e567fad8e19c303",
 ]
 
 [project.scripts]
@@ -31,6 +34,10 @@ Repository = "https://github.com/munkacsymj/origin2sl"
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
+
+[tool.hatch.metadata]
+# Needed for the git URL dependency on the bandaid fork.
+allow-direct-references = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

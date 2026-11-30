@@ -226,6 +226,52 @@ Other points:
 - Not calibration, but needed for its bandaid profile: `DATE-OBS` is the **end** of the
   exposure, in local time, with no time-zone keyword.
 
+### 2.3 What Celestron's release notes say
+
+Celestron lists every Origin firmware release at
+<https://www.celestron.com/pages/origin-release-notes> (read 2026-11-30: stable
+releases 1.0.4192 to 1.5.6286, beta 1.6.6328). The entries that bear on calibration
+and file handling:
+
+| Version (beta first, if earlier) | Release note | Meaning for origin2sl |
+|---|---|---|
+| 1.0.4194 | — | The 2024 data set (2.1): before every header change below, hence its sparse FITS headers |
+| 1.2.5029 | "FITS file now contain more useful header information for post processing" | Probably where `MOUNT`, `BAYERPAT`, `EXPTIME` and the rest arrived |
+| 1.2.5029 | "Subtract bias from flat during calibration" | A change to the telescope's own stacking. The saved 2026 `flat.fits` still contains the pedestal, so origin2sl must still subtract it (3.2). |
+| 1.2.5139 | "Correct FITS image orientation" | The image orientation changed, which can change the Bayer pattern. (BGGR mirrored left to right is GBRG, the 2026 pattern, but the two data sets also use different sensors.) |
+| 1.2.5139 | "Ensure dark frames always contain at least four averaged subframes" | Darks are averages, matching `NSTACK` = 12 in the 2026 dark |
+| 1.2.5216 / 1.2.5227 | "Fix problem with DATE-OBS in dark and bias FITS headers being off by one month" | Before this, a dark's or bias's `DATE-OBS` is a month off. Any check on calibration age must allow for it. |
+| 1.2.5211 / 1.2.5227 | "Add camera ID to FITS files" | When `CAMERA` (bandaid's `system_id`) appeared |
+| 1.2.5282 | "Redoes calibration for 178 camera" | **Some Origins have a 178 camera** (probably the 3056×2048 sensor of the 2024 data), others the 678 ("Origin678C", 3856×2180) |
+| 1.2.5282 | "Don't save WCS info in FITS headers for calibration frames" | Darks, biases and flats carry no WCS from here on |
+| 1.2.5282 | "discard entire image directory on cancellation" | A cancelled session's folder can vanish. Beta 1.6.6328 also fixes raws from cancelled targets being deleted. The image-source layer must cope with folders disappearing or arriving incomplete. |
+
+Nothing in the notes mentions white balance, so they don't say when the per-color
+factors of 2.1 stopped. Candidates: beta 1.2.4352 ("Update QHY SDK", suggesting the
+camera uses QHY's software kit), 1.2.5029 ("Massive under the hood improvements"),
+and the color fixes in 1.2.5183 and 1.2.5195. The change may also belong to the
+camera, not the firmware: a 678 camera may never have applied it.
+
+Consequences:
+
+- An Origin profile must be chosen by **camera and firmware**, not by `MOUNT` alone:
+  the 178 and 678 cameras differ in size, plate scale, Bayer pattern and possibly
+  white balance.
+- **The camera can't be inferred from the firmware.** An Origin owner reports that
+  Celestron says owners can swap cameras, even from night to night (unconfirmed:
+  secondhand, not yet found in Celestron's documentation). So the camera is
+  identified from each frame: from `CAMERA` (model and serial, e.g.
+  `Origin678C-f27cc84275dc341b5`, present since 1.2.5227), or from the frame size
+  when `CAMERA` is missing (3856×2180 for the 678; 3056×2048, probably the 178). The
+  firmware (`CREATOR`) then only says what the firmware does to the data: headers,
+  white balance, orientation.
+- If cameras can be swapped, one telescope on one firmware version could take frames
+  with both cameras. That would settle whether the white balance of 2.1 belongs to
+  the camera or the firmware.
+- The current stable firmware (1.5.6286) is newer than the 2026 sample (1.4.6084).
+  The first data from a 1.5.x telescope should get the same tests as section 2
+  before the profile is trusted for it.
+
 ## 3. Proposed calibration
 
 ### 3.1 Dark scaled to the light's ISO and exposure
@@ -428,6 +474,11 @@ Per folder, before any light is calibrated:
 
 - Exactly one dark and one flat (D6). At most one bias.
 - Every frame has the same shape and the same `BAYERPAT`; otherwise a loud error.
+- When `CAMERA` is present, the dark, bias and flat have the same `CAMERA` value
+  (model **and** serial) as the lights; otherwise a loud error. Cameras may be
+  swapped between nights (2.3), and a dark or flat from another camera, even of the
+  same model and size, is wrong for these lights. Without `CAMERA`, only the size
+  check applies.
 - `IMAGETYP` matches the file name (DARK, BIAS, FLAT); otherwise a loud error.
   Old firmware has no `IMAGETYP`, so this check applies only when the keyword is
   present.

@@ -33,8 +33,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows is the first user's platform; macOS is a future target.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Windows is the first user's platform. macOS runs weekly instead
+        # (macos-weekly.yml), because macOS runners are often unavailable.
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7

@@ -596,7 +596,8 @@ def check_calibration_headers(
     Returns
     -------
     list of str
-        Quiet warnings: ISO or temperature mismatches.
+        Quiet warnings: flat or bias ISO, or temperature mismatches. A dark
+        at another ISO isn't reported here: `calibrate` scales it and says so.
 
     Raises
     ------
@@ -622,9 +623,12 @@ def check_calibration_headers(
     light_iso = light.get("ISOSPEED")
     for name, header in frames.items():
         iso = header.get("ISOSPEED")
-        if light_iso is not None and iso is not None and iso != light_iso:
-            what = "dark scaled" if name == "dark" else "no correction needed"
-            warnings.append(f"{name} is ISO {iso}, lights are ISO {light_iso} ({what})")
+        # The dark's ISO is reported by `calibrate`, which scales it.
+        if name != "dark" and None not in (iso, light_iso) and iso != light_iso:
+            warnings.append(
+                f"{name} is ISO {iso}, lights are ISO {light_iso} "
+                "(no correction needed)"
+            )
     light_temp = light.get("CCD-TEMP")
     dark_temp = dark.get("CCD-TEMP")
     if (

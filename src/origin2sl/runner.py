@@ -1,0 +1,498 @@
+"""Converting a whole image tree, folder by folder.
+
+`convert_tree` finds the session folders in an image source, and for each one:
+
+1. skips every light the conversion record says was ever converted. A light
+   is never converted twice, even if its ``.star`` file was deleted (after
+   upload) or its folder's calibration files changed: the record exists to
+   stop duplicate uploads to the AAVSO;
+2. checks the folder's calibration frames against its lights (section 4 of
+   ``docs/calibration.md``) and builds its masters, reusing the previous
+   folder's masters when the files have the same checksums;
+3. calibrates each remaining light and hands it to a frame processor, which
+   returns the ``.star`` file's text;
+4. writes the ``.star`` file under the output folder, in the same place as the
+   light under the image root, and records it in this user's conversion record.
+
+On a first run (an empty conversion record) only sessions from the last few
+days are converted, unless the caller gives a `since` date. An empty record may
+mean a new laptop whose record wasn't copied across, and converting every old
+frame still on the telescope would only make starlists the AAVSO pipeline
+rejects as duplicates.
+
+A problem with one folder or one frame is reported and the run goes on with
+the rest. A light that is cut short (still being copied) is skipped without
+being recorded, so the next run picks it up.
+
+Photometry is not done here: the frame processor does it. That keeps this
+module testable without bandaid or a network connection.
+"""
+
+from __future__ import annotations
+
+import io
+import logging
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path, PurePosixPath
+
+import numpy as np
+from astropy.io import fits
+
+from origin2sl import __version__
+from origin2sl.calibration import (
+    CalibratedFrame,
+    CalibrationError,
+    Masters,
+    SaturationSettings,
+    build_masters,
+    calibrate,
+    check_calibration_headers,
+)
+from origin2sl.folders import (
+    FolderError,
+    SessionFolder,
+    find_session_folders,
+    fits_is_complete,
+    read_header_cards,
+)
+from origin2sl.record import (
+    CalibrationSet,
+    ConversionRecord,
+    frame_key,
+    resolve_record_path,
+    same_calibration,
+    sha256,
+)
+from origin2sl.sources import ROOT, FileInfo, ImageSource
+
+logger = logging.getLogger(__name__)
+
+STAR_SUFFIX = ".star"
+
+#: On a first run, only sessions this many days old or newer are converted.
+FIRST_RUN_DAYS = 3
+
+#: Bytes read from a light to find its camera ID: the Origin's headers are
+#: a few 2880-byte blocks.
+HEADER_READ = 2880 * 10
+PARTIAL_SUFFIX = ".partial"
+
+
+@dataclass(frozen=True)
+class CalibrationProfile:
+    """Calibration settings that depend on the telescope and firmware.
+
+    Attributes
+    ----------
+    saturation : SaturationSettings
+        Raw saturation ceilings and margins (section 3.5).
+    dark_ceiling : float
+        Raw value at which a dark pixel is saturated.
+    allow_scalar_pedestal : bool
+        Whether the dark's median may stand in for a missing bias (3.4).
+    """
+
+    saturation: SaturationSettings
+    dark_ceiling: float = 65535
+    allow_scalar_pedestal: bool = True
+
+
+#: Origin firmware 1.4.6084, 678 camera (the 2026 sample): every color clips at
+#: the 16-bit ceiling.
+ORIGIN_1_4 = CalibrationProfile(
+    saturation=SaturationSettings(ceilings={"R": 65535, "G": 65535, "B": 65535})
+)
+
+
+@dataclass(frozen=True)
+class FrameJob:
+    """A calibrated light, ready for photometry.
+
+    Attributes
+    ----------
+    folder : SessionFolder
+        The light's session folder.
+    light : FileInfo
+        The light frame.
+    header : astropy.io.fits.Header
+        The light's FITS header.
+    frame : CalibratedFrame
+        The calibrated pixels and saturation ceiling.
+    """
+
+    folder: SessionFolder
+    light: FileInfo
+    header: fits.Header
+    frame: CalibratedFrame
+
+
+#: Turns a calibrated light into the text of its ``.star`` file.
+FrameProcessor = Callable[[FrameJob], str]
+
+
+@dataclass
+class RunReport:
+    """What a run did.
+
+    Attributes
+    ----------
+    converted : list of PurePosixPath
+        Lights converted in this run.
+    skipped : int
+        Lights converted in an earlier run (never converted again).
+    too_old : list of PurePosixPath
+        Session folders older than the `since` date, left alone.
+    since : datetime.date or None
+        The cutoff used, if any.
+    incomplete : list of PurePosixPath
+        Lights cut short (probably still being copied); tried again next run.
+    failed : list of tuple of (PurePosixPath, str)
+        Lights that couldn't be converted, with the reason.
+    folder_errors : list of str
+        Folders that couldn't be converted at all, with the reason.
+    warnings : list of str
+        Quiet warnings, one per folder and kind (D3).
+    """
+
+    converted: list[PurePosixPath] = field(default_factory=list)
+    skipped: int = 0
+    too_old: list[PurePosixPath] = field(default_factory=list)
+    since: date | None = None
+    incomplete: list[PurePosixPath] = field(default_factory=list)
+    failed: list[tuple[PurePosixPath, str]] = field(default_factory=list)
+    folder_errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        """True if nothing failed and no folder had an error."""
+        return not self.failed and not self.folder_errors
+
+
+def output_path(folder: SessionFolder, light: FileInfo) -> PurePosixPath:
+    """Return a light's ``.star`` file path, relative to the output folder.
+
+    It mirrors the light's place under the image root. When the image root is
+    the session folder itself, the folder's name is kept as the first level.
+    """
+    star = PurePosixPath(light.name).with_suffix(STAR_SUFFIX)
+    base = PurePosixPath(folder.name) if folder.path == ROOT else folder.path
+    return base / star
+
+
+def write_atomically(path: Path, text: str) -> None:
+    """Write a file so that it is never left half-written.
+
+    The text goes to ``<name>.partial`` first, which is then renamed over
+    `path`. An interrupted run leaves at most a ``.partial`` file, which the
+    next run overwrites.
+
+    Parameters
+    ----------
+    path : Path
+        The file to write. Its folder is created if needed.
+    text : str
+        The contents.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(path.name + PARTIAL_SUFFIX)
+    with partial.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    partial.replace(path)
+
+
+def _read_fits(data: bytes) -> tuple[np.ndarray, fits.Header]:
+    with fits.open(io.BytesIO(data)) as hdus:
+        return np.asarray(hdus[0].data), hdus[0].header.copy()
+
+
+@dataclass
+class _LoadedMasters:
+    key: tuple[str, ...]
+    masters: Masters
+    calibration: CalibrationSet
+    headers: dict[str, fits.Header]
+
+
+class _MastersCache:
+    """Keeps the last folder's masters, reused when checksums match.
+
+    One set of masters for a 3856x2180 frame is about 250 MB, so only one is
+    kept. Consecutive folders from the same night often share their files.
+    """
+
+    def __init__(self) -> None:
+        self._last: _LoadedMasters | None = None
+
+    def load(
+        self, source: ImageSource, folder: SessionFolder, profile: CalibrationProfile
+    ) -> _LoadedMasters:
+        contents = {"dark": source.read_bytes(folder.dark.path)}
+        contents["flat"] = source.read_bytes(folder.flat.path)
+        if folder.bias is not None:
+            contents["bias"] = source.read_bytes(folder.bias.path)
+        for role, data in contents.items():
+            if not fits_is_complete(data):
+                msg = f"{folder.path}: the {role} frame is cut short"
+                raise FolderError(msg)
+        checksums = {role: sha256(data) for role, data in contents.items()}
+        calibration = CalibrationSet(
+            dark=folder.dark, flat=folder.flat, bias=folder.bias, checksums=checksums
+        )
+        key = tuple(checksums.get(role, "") for role in ("dark", "flat", "bias"))
+        if self._last is not None and self._last.key == key:
+            logger.info("%s: same calibration files as the last folder", folder.path)
+            self._last = _LoadedMasters(
+                key, self._last.masters, calibration, self._last.headers
+            )
+            return self._last
+
+        self._last = None  # free the old masters before building new ones
+        arrays: dict[str, np.ndarray] = {}
+        headers: dict[str, fits.Header] = {}
+        for role, data in contents.items():
+            arrays[role], headers[role] = _read_fits(data)
+        dark_header = headers["dark"]
+        masters = build_masters(
+            dark=arrays["dark"],
+            flat=arrays["flat"],
+            bias=arrays.get("bias"),
+            dark_iso=dark_header.get("ISOSPEED"),
+            dark_exposure=dark_header.get("EXPTIME"),
+            dark_ceiling=profile.dark_ceiling,
+            allow_scalar_pedestal=profile.allow_scalar_pedestal,
+        )
+        self._last = _LoadedMasters(key, masters, calibration, headers)
+        return self._last
+
+
+def _warn_once(report: RunReport, seen: set[str], folder: SessionFolder, text: str):
+    if text not in seen:
+        seen.add(text)
+        message = f"{folder.path}: {text}"
+        logger.warning(message)
+        report.warnings.append(message)
+
+
+class _NotReadyError(Exception):
+    """No light in the folder has a readable header yet."""
+
+
+def _camera_id(source: ImageSource, folder: SessionFolder) -> str | None:
+    """Return the folder's camera ID from a light's header.
+
+    None if the header has no ``CAMERA`` keyword (old firmware). Raises
+    `_NotReadyError` if no light's header can be read yet (still being copied).
+    """
+    for light in folder.lights:
+        parsed = read_header_cards(source.read_head(light.path, HEADER_READ))
+        if parsed is not None:
+            return parsed[0].get("CAMERA") or None
+    raise _NotReadyError
+
+
+def _convert_folder(
+    source: ImageSource,
+    folder: SessionFolder,
+    output_root: Path,
+    processor: FrameProcessor,
+    record: ConversionRecord,
+    profile: CalibrationProfile,
+    cache: _MastersCache,
+    report: RunReport,
+) -> None:
+    try:
+        camera = _camera_id(source, folder)
+    except _NotReadyError:
+        logger.warning("%s: can't read a light's header yet; next run", folder.path)
+        report.incomplete.extend(light.path for light in folder.lights)
+        return
+    current = CalibrationSet(
+        dark=folder.dark, flat=folder.flat, bias=folder.bias, checksums={}
+    )
+    todo = []
+    changed = 0
+    for light in folder.lights:
+        row = record.lookup(frame_key(camera, folder.name, light.name))
+        if row is None:
+            todo.append(light)
+        elif not same_calibration(row, current):
+            changed += 1
+    report.skipped += len(folder.lights) - len(todo)
+    if changed:
+        message = (
+            f"{folder.path}: {changed} lights were converted with other "
+            "calibration files; not converted again"
+        )
+        logger.warning(message)
+        report.warnings.append(message)
+    if not todo:
+        logger.info(
+            "%s: all %d lights converted before", folder.path, len(folder.lights)
+        )
+        return
+
+    logger.info("%s: %d lights to convert", folder.path, len(todo))
+    loaded = cache.load(source, folder, profile)
+    seen: set[str] = set()
+    headers_checked = False
+
+    for light in todo:
+        try:
+            data = source.read_bytes(light.path)
+        except FileNotFoundError:
+            report.failed.append((light.path, "vanished before it could be read"))
+            continue
+        if not fits_is_complete(data):
+            logger.warning("%s: cut short, will try again next run", light.path)
+            report.incomplete.append(light.path)
+            continue
+        pixels, header = _read_fits(data)
+
+        if not headers_checked:
+            for text in check_calibration_headers(
+                header,
+                loaded.headers["dark"],
+                loaded.headers["flat"],
+                loaded.headers.get("bias"),
+            ):
+                _warn_once(report, seen, folder, text)
+            headers_checked = True
+
+        pattern = header.get("BAYERPAT")
+        if pattern is None:
+            report.failed.append((light.path, "no BAYERPAT in the header"))
+            continue
+        try:
+            frame = calibrate(
+                pixels,
+                loaded.masters,
+                pattern=str(pattern).strip(),
+                saturation=profile.saturation,
+                light_iso=header.get("ISOSPEED"),
+                light_exposure=header.get("EXPTIME"),
+            )
+        except CalibrationError as error:
+            report.failed.append((light.path, str(error)))
+            continue
+        for text in frame.warnings:
+            _warn_once(report, seen, folder, text)
+
+        try:
+            text = processor(FrameJob(folder, light, header, frame))
+        except Exception as error:  # one bad frame mustn't stop the run
+            logger.exception("%s: photometry failed", light.path)
+            report.failed.append((light.path, f"{type(error).__name__}: {error}"))
+            continue
+
+        relative = output_path(folder, light)
+        destination = output_root.joinpath(*relative.parts)
+        write_atomically(destination, text)
+        record.mark_done(
+            frame_key(camera, folder.name, light.name),
+            camera,
+            light,
+            loaded.calibration,
+            str(destination),
+        )
+        report.converted.append(light.path)
+
+
+def convert_tree(
+    source: ImageSource,
+    output_root: str | Path,
+    processor: FrameProcessor,
+    *,
+    profile: CalibrationProfile = ORIGIN_1_4,
+    record: ConversionRecord | None = None,
+    since: date | None = None,
+    today: date | None = None,
+) -> RunReport:
+    """Convert every light under `source` that isn't done yet.
+
+    Parameters
+    ----------
+    source : ImageSource
+        Where the Origin files are.
+    output_root : str or Path
+        Where the ``.star`` files go. The folder structure under the image
+        root is copied here.
+    processor : FrameProcessor
+        Does the photometry: turns a `FrameJob` into ``.star`` text.
+    profile : CalibrationProfile
+        Telescope- and firmware-specific calibration settings.
+    record : ConversionRecord or None
+        The conversion record to use; by default this user's
+        (`resolve_record_path`).
+    since : datetime.date or None
+        Leave alone session folders that started before this date. If None
+        and the record is empty (a first run), it defaults to
+        `FIRST_RUN_DAYS` days before `today`.
+    today : datetime.date or None
+        Today's date; for tests.
+
+    Returns
+    -------
+    RunReport
+        What was converted, skipped, cut short or failed.
+    """
+    output_root = Path(output_root)
+    report = RunReport()
+    folders, errors = find_session_folders(source)
+    for error in errors:
+        logger.error("%s", error)
+        report.folder_errors.append(str(error))
+    if not folders and not errors:
+        logger.warning("no session folders found under %s", source.describe())
+
+    own_record = record is None
+    if record is None:
+        record = ConversionRecord(resolve_record_path(), __version__)
+    cache = _MastersCache()
+    try:
+        if since is None and record.is_empty():
+            since = (today or date.today()) - timedelta(days=FIRST_RUN_DAYS)
+            message = (
+                f"first run: the conversion record {record.path} is empty, so only "
+                f"sessions from {since} on are converted. If this computer is "
+                "replacing another, copy that computer's record here first; "
+                "otherwise use --since to convert older sessions"
+            )
+            logger.warning(message)
+            report.warnings.append(message)
+        report.since = since
+        for folder in folders:
+            if since is not None and folder.session_date < since:
+                logger.info("%s: before %s, left alone", folder.path, since)
+                report.too_old.append(folder.path)
+                continue
+            try:
+                _convert_folder(
+                    source,
+                    folder,
+                    output_root,
+                    processor,
+                    record,
+                    profile,
+                    cache,
+                    report,
+                )
+            except (FolderError, CalibrationError) as error:
+                message = str(error)
+                if not message.startswith(str(folder.path)):
+                    message = f"{folder.path}: {message}"
+                logger.error("%s", message)
+                report.folder_errors.append(message)
+            except FileNotFoundError as error:
+                message = f"{folder.path}: a file vanished ({error.filename})"
+                logger.error("%s", message)
+                report.folder_errors.append(message)
+    finally:
+        if own_record:
+            record.close()
+    return report

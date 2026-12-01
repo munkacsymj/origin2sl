@@ -473,8 +473,10 @@ class TestCheckCalibrationHeaders:
         warnings = check_calibration_headers(
             self.light, *self.headers(dark__ISOSPEED=500, bias__ISOSPEED=500)
         )
-        assert len(warnings) == 2
-        assert "dark is ISO 500, lights are ISO 100 (dark scaled)" in warnings
+        # The dark's ISO is reported by calibrate(), which scales it.
+        assert warnings == [
+            "bias is ISO 500, lights are ISO 100 (no correction needed)"
+        ]
 
     def test_temperature_difference_warns(self):
         warnings = check_calibration_headers(

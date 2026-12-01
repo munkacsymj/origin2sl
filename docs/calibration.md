@@ -462,6 +462,27 @@ new telescope or firmware version.
 - **Saturated in the dark** (176 pixels in the sample): the true dark signal is
   unknown, so the calibrated value can't be trusted. Treat as saturated (set to
   `S_cal`), so any star on one is flagged instead of quietly measured wrong.
+- **Very hot in the dark:** dark signal above 15% of the dark's headroom (the
+  dark's ceiling minus the pedestal; about 9,100 ADU on the sample). These pixels
+  don't scale with ISO like the rest. Measured on the 20-43-40 folder (median of 10
+  lights against the ISO 500 dark, sky about 75–110 ADU of noise per pixel):
+
+  | D − B in the dark | Pixels | Scale to ISO 100 | Typical over-subtraction | Worst 10% |
+  |---|---|---|---|---|
+  | 500 – 2,000 | 83,000 | 0.192 | 5–11 ADU | 70–90 ADU |
+  | 3,000 – 7,500 | 3,700 | 0.18–0.185 | 80–90 ADU | 210–290 ADU |
+  | 7,500 – 10,000 | 244 | 0.186 | 120 ADU | 375 ADU |
+  | 10,000 – 20,000 | 300 | 0.183–0.188 | 210–220 ADU | 580–820 ADU |
+  | 20,000 – 60,000 | 220 | 0.167 | 750–1,800 ADU | 1,000–2,300 ADU |
+
+  The error passes the sky noise at about 10,000 ADU. The limit is a fraction of the
+  headroom, not a fixed ADU value, so it carries over to other cameras and ISOs (on
+  the Dwarf Mini, 15% of 4,095 − 200 is about 580 ADU). It marks 598 more pixels
+  (0.007%) on the sample, and cuts the pixels more than 5σ below the sky in Light0001
+  from 385 to 168, and the deepest from −5,659 ADU to −1,251 ADU. The ratios were
+  measured at one temperature; the hottest pixels are probably the most
+  temperature-sensitive, so they could shift on other nights. `hot_fraction` in
+  `build_masters` sets the limit.
 - **Bad flat values** (section 3.2): treat the same way.
 
 These are rare (under 0.01% of pixels). Setting them to `S_cal` is crude but safe.
@@ -516,7 +537,12 @@ trace a result and to redo it if a calibration file changes.
 - **Dark scaling assumes dark signal is proportional to ISO and exposure.** Measured
   only for ISO 500 → 100 at equal exposure. Amplifier glow, if any, may not scale this
   way.
-- **No temperature correction**, only a warning.
+- **No temperature correction**, only a warning. Very hot pixels are probably the
+  most sensitive to temperature, which is one more reason they are marked bad
+  (section 3.6) rather than scaled.
+- **Ordinary hot pixels scale at about 0.19, not 0.2.** The ISO ratio slightly
+  over-scales the dark, leaving pixels below about 2,000 ADU of dark signal 5–10 ADU
+  too low in the light. That is well under the sky noise, so it is left alone.
 - **`linear_fraction` = 0.9 is a guess.** The sensor's linear range hasn't been
   measured for either firmware. Until it is, the top 10% below each ceiling is thrown
   away.
@@ -542,7 +568,9 @@ Unit tests on small synthetic arrays (milestone 4), each with known answers:
   folder without one and falls back to the profile; and warns when a pile-up lands
   below the profile value.
 - The `precalibrated` rule divides the threshold by the flat pixel by pixel.
-- Pixels saturated in the dark and bad flat pixels end at `S_cal`.
+- Pixels saturated in the dark, very hot dark pixels and bad flat pixels end at
+  `S_cal`. The very-hot limit scales with the headroom (a 12-bit camera gets a lower
+  limit in ADU).
 - Each folder check in section 4 raises the right error or warning.
 
 Plus one check on real data: on the sample, the calibrated frame has no hot-pixel

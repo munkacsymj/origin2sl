@@ -33,7 +33,11 @@ origin2sl = "origin2sl.cli:main"
 Repository = "https://github.com/munkacsymj/origin2sl"
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = [
+    "pyftpdlib>=2.2.0",
+    "pytest",
+    "ruff",
+]
 
 [tool.hatch.metadata]
 # Needed for the git URL dependency on the bandaid fork.

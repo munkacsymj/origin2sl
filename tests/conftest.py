@@ -86,3 +86,30 @@ def image_root(tmp_path):
     make_session(root / "night" / "Target_20-43-40", hot={(2, 3): 1000})
     make_session(root / "night" / "Target_21-40-36", hot={(5, 7): 2000})
     return root
+
+
+@pytest.fixture
+def make_ftp_server():
+    """Start test FTP servers for a test; all are stopped afterwards.
+
+    Call it with a folder to serve, plus any `OriginFTPServer` options
+    (``throttle``, ``faults``).
+    """
+    from origin2sl.devtools.ftp_server import OriginFTPServer
+
+    servers = []
+
+    def make(root, **options):
+        server = OriginFTPServer(root, **options).start()
+        servers.append(server)
+        return server
+
+    yield make
+    for server in servers:
+        server.stop()
+
+
+@pytest.fixture
+def ftp_server(make_ftp_server, image_root):
+    """A test FTP server serving the two-folder `image_root` tree."""
+    return make_ftp_server(image_root)

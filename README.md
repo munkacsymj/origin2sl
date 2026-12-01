@@ -10,7 +10,8 @@ For each `Light*.fits` frame, origin2sl:
    and writes one `.star` file.
 
 Output goes to a local folder tree that mirrors the telescope's folder structure.
-A local record of converted frames lets an interrupted run pick up where it stopped.
+A record of converted frames lets an interrupted run pick up where it stopped, and
+makes sure no frame is ever converted twice (see `docs/conversion-record.md`).
 
 **Status:** early development. Only save-only mode (no upload to AAVSO) is planned
 for the first release.
@@ -27,5 +28,12 @@ uv run ruff format       # format
 uv run origin2sl --help  # run the command-line program
 ```
 
-CI runs the lint job and the tests on Ubuntu, Windows and macOS with Python 3.12
-and 3.13 for every pull request and every push to `main`.
+CI runs the lint job and the tests on Ubuntu and Windows with Python 3.12 and 3.13
+for every pull request and every push to `main`, and on macOS once a week.
+
+A local FTP server that stands in for the Origin's is included for testing; see
+`docs/ftp-test-server.md`:
+
+```bash
+uv run python -m origin2sl.devtools.ftp_server <folder> --port 2121
+```

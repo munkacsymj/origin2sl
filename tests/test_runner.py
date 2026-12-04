@@ -359,6 +359,28 @@ class TestConversionRecord:
         with pytest.raises(ValueError, match="format 99"):
             ConversionRecord(path, "test")
 
+    def test_upgrades_a_format_1_record(self, tmp_path):
+        # A format 1 record: no outcome column; every row a converted light.
+        path = tmp_path / RECORD_NAME
+        ConversionRecord(path, "test").close()
+        with sqlite3.connect(path) as db:
+            db.executescript(
+                "ALTER TABLE frames DROP COLUMN outcome;"
+                "ALTER TABLE frames DROP COLUMN reason;"
+                "UPDATE meta SET value = '1' WHERE key = 'schema_version';"
+                "INSERT INTO frames VALUES ('c/f/L1.fits', 'c', 'f/L1.fits', 1, 0,"
+                " 'd', 1, 0, 'x', 'f', 1, 0, 'y', NULL, NULL, NULL, NULL,"
+                " 'out.star', '2026-12-01', '0.0.1');"
+            )
+        with ConversionRecord(path, "test") as record:
+            row = record.lookup("c/f/L1.fits")
+            assert row["outcome"] == "converted"
+            assert row["reason"] is None
+            assert record.count("converted") == 1
+        with sqlite3.connect(path) as db:
+            version = db.execute("SELECT value FROM meta").fetchone()[0]
+        assert version == "2"
+
     def test_a_frame_is_recorded_only_once(self, tmp_path):
         from origin2sl.record import CalibrationSet
         from origin2sl.sources import FileInfo
@@ -391,3 +413,114 @@ class TestRecordPath:
         monkeypatch.setattr("sys.platform", "win32")
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
         assert default_record_path() == tmp_path / "origin2sl" / RECORD_NAME
+
+
+class TestDryRun:
+    def test_lists_and_touches_nothing(self, image_root, output, monkeypatch):
+        def refuse(self, path):
+            raise AssertionError(f"read {path}")
+
+        monkeypatch.setattr(LocalSource, "read_bytes", refuse)
+        with ConversionRecord(":memory:", "test") as record:
+            report, processor = run(image_root, output, record=record, dry_run=True)
+            assert record.is_empty()
+        assert len(report.would_convert) == 6
+        assert report.converted == []
+        assert processor.jobs == []
+        assert not output.exists()
+
+    def test_leaves_out_what_was_converted(self, image_root, output):
+        run(image_root, output)
+        report, _ = run(image_root, output, dry_run=True)
+        assert report.would_convert == []
+        assert report.skipped == 6
+
+
+class TestSessionInfo:
+    def test_jobs_carry_the_folders_info_json(self, image_root, output):
+        (image_root / A / "info.json").write_text(
+            '{"StackedInfo": {"dateTime": "2026-08-29T20:43:40-0400",'
+            ' "gps": {"latitude": 42.8, "longitude": -73.9}}}'
+        )
+        _, processor = run(image_root, output)
+        by_folder = {str(job.folder.path): job.session for job in processor.jobs}
+        assert by_folder[A].utc_offset_hours == -4.0
+        assert by_folder[A].latitude == 42.8
+        assert by_folder[B].utc_offset_hours is None  # its info.json is "{}"
+
+    def test_missing_info_json(self, image_root, output):
+        (image_root / A / "info.json").unlink()
+        report, processor = run(image_root, output)
+        assert report.ok
+        assert processor.jobs[0].session == runner.SessionInfo()
+
+
+def test_a_skipped_frame_is_logged_without_a_traceback(image_root, output, caplog):
+    def processor(job):
+        msg = "too few stars"
+        raise runner.FrameSkippedError(msg)
+
+    report, _ = run(image_root, output, processor)
+    assert len(report.failed) == 6
+    assert report.failed[0][1] == "too few stars"
+    assert all(record.exc_info is None for record in caplog.records)
+    assert "not converted: too few stars" in caplog.text
+
+
+class TestUnusable:
+    """A light photometry finds unusable is recorded, and not tried again."""
+
+    @staticmethod
+    def clouded(names):
+        def processor(job):
+            if job.light.name in names:
+                msg = "TooFewStarsError: only 3 stars"
+                raise runner.FrameUnusableError(msg)
+            return "stars\n"
+
+        return processor
+
+    def test_is_recorded_with_its_reason(self, image_root, output, record_path):
+        report, _ = run(image_root, output, self.clouded({"Light0001.fits"}))
+        assert report.ok  # clouds are not a failure
+        assert len(report.converted) == 4
+        assert [str(path) for path, _ in report.unusable] == [
+            f"{A}/Light0001.fits",
+            f"{B}/Light0001.fits",
+        ]
+        assert not (output / A / "Light0001.star").exists()
+        with ConversionRecord(record_path, "test") as record:
+            row = record.lookup(KEY_A1)
+            assert row["outcome"] == "unusable"
+            assert row["reason"] == "TooFewStarsError: only 3 stars"
+            assert row["output"] == ""
+            assert len(row["dark_sha256"]) == 64
+            assert record.count("converted") == 4
+            assert record.count("unusable") == 2
+
+    def test_is_not_tried_again(self, image_root, output):
+        run(image_root, output, self.clouded({"Light0001.fits"}))
+        report, processor = run(image_root, output)
+        assert processor.jobs == []
+        assert report.skipped == 4
+        assert report.skipped_unusable == 2
+
+    def test_a_retryable_failure_is_not_recorded(self, image_root, output):
+        def offline(job):
+            msg = "no network"
+            raise runner.FrameSkippedError(msg)
+
+        report, _ = run(image_root, output, offline)
+        assert not report.ok
+        assert report.unusable == []
+        report, processor = run(image_root, output)
+        assert len(processor.jobs) == 6
+
+    def test_new_calibration_note_counts_only_converted_lights(
+        self, image_root, output, caplog
+    ):
+        run(image_root, output, self.clouded({"Light0001.fits"}))
+        dark = image_root / A / "dark0003.fits"
+        os.utime(dark, (1e9, 1e9))
+        run(image_root, output)
+        assert "2 lights were converted with other calibration files" in caplog.text

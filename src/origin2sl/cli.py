@@ -1,10 +1,175 @@
-"""Command-line interface for origin2sl."""
+"""Command-line interface for origin2sl.
 
+Commands:
+
+- ``origin2sl convert ORIGIN_ROOT -o OUTPUT``: convert every new light under
+  ORIGIN_ROOT into a ``.star`` file under OUTPUT.
+- ``origin2sl init-config --observer XYZ``: write a starting settings file.
+- ``origin2sl paths``: show where the settings file and the conversion record
+  are.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
 
 from origin2sl import __version__
+from origin2sl.config import (
+    CONFIG_ENV,
+    ConfigError,
+    UserConfig,
+    load_config,
+    resolve_config_path,
+    write_config_template,
+)
+from origin2sl.record import (
+    CONVERTED,
+    RECORD_ENV,
+    UNUSABLE,
+    ConversionRecord,
+    resolve_record_path,
+)
+from origin2sl.runner import FrameProcessor, RunReport, convert_tree
+from origin2sl.sources import LocalSource
+
+#: The log file written in the output folder, unless ``--log-file`` says
+#: otherwise. Each run is appended.
+LOG_NAME = "origin2sl.log"
+
+#: Logger for the end-of-run summary, which goes to the log file only.
+SUMMARY_LOGGER = "origin2sl.summary"
+
+#: How many failed lights the summary names; the log has them all.
+SHOW_FAILED = 10
+
+_LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
+
+
+class _ConsoleFilter(logging.Filter):
+    """Show origin2sl's own progress; from other packages, only warnings."""
+
+    def __init__(self, verbose: bool) -> None:
+        super().__init__()
+        self.verbose = verbose
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == SUMMARY_LOGGER:
+            return False  # the console gets the summary from click.echo
+        if self.verbose or record.levelno >= logging.WARNING:
+            return True
+        return record.name.startswith("origin2sl")
+
+
+class _ConsoleFormatter(logging.Formatter):
+    """Leave tracebacks out on screen; the log file keeps them."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        if not record.exc_info:
+            return super().format(record)
+        saved = record.exc_info, record.exc_text
+        record.exc_info = record.exc_text = None
+        try:
+            return super().format(record)
+        finally:
+            record.exc_info, record.exc_text = saved
+
+
+@contextmanager
+def _logging(log_file: Path | None, verbose: bool) -> Iterator[None]:
+    """Send log messages to the console and, if given, to `log_file`."""
+    root = logging.getLogger()
+    old_level = root.level
+    console = logging.StreamHandler()
+    console.setFormatter(_ConsoleFormatter("%(levelname)s: %(message)s"))
+    console.addFilter(_ConsoleFilter(verbose))
+    handlers: list[logging.Handler] = [console]
+    if log_file is not None:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        to_file = logging.FileHandler(log_file, encoding="utf-8")
+        to_file.setFormatter(logging.Formatter(_LOG_FORMAT))
+        handlers.append(to_file)
+    for handler in handlers:
+        root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    try:
+        yield
+    finally:
+        for handler in handlers:
+            root.removeHandler(handler)
+            handler.close()
+        root.setLevel(old_level)
+
+
+def make_processor(config: UserConfig) -> FrameProcessor:
+    """Return the frame processor for a real run (bandaid photometry).
+
+    Tests replace this function to run without bandaid or a network.
+    """
+    from origin2sl.photometry import BandaidProcessor
+
+    return BandaidProcessor(config)
+
+
+def _no_photometry(job: object) -> str:
+    """Stand in for photometry in a dry run, which never calls it."""
+    raise AssertionError("a dry run doesn't photometer")
+
+
+def _load_config(path: Path | None) -> UserConfig:
+    try:
+        return load_config(path)
+    except ConfigError as error:
+        raise click.ClickException(str(error)) from error
+
+
+def _summary(report: RunReport, output_root: Path, dry_run: bool) -> list[str]:
+    lines = []
+    if dry_run:
+        lines.append(f"Dry run: {len(report.would_convert)} lights would be converted.")
+        lines.extend(f"  {path}" for path in report.would_convert)
+    else:
+        lines.append(f"Converted {len(report.converted)} lights.")
+    if report.skipped:
+        lines.append(f"{report.skipped} lights were converted in earlier runs.")
+    if report.skipped_unusable:
+        lines.append(
+            f"{report.skipped_unusable} lights were found unusable in earlier runs."
+        )
+    if report.too_old:
+        lines.append(
+            f"{len(report.too_old)} session folders from before {report.since} "
+            "were left alone (use --since to convert them)."
+        )
+    if report.incomplete:
+        lines.append(
+            f"{len(report.incomplete)} lights look unfinished (still being "
+            "copied?); they will be tried again next run."
+        )
+    if report.unusable:
+        lines.append(
+            f"{len(report.unusable)} lights were unusable (too few stars, no plate "
+            "solution, ...); they won't be tried again:"
+        )
+        lines.extend(f"  {path}: {why}" for path, why in report.unusable[:SHOW_FAILED])
+        if len(report.unusable) > SHOW_FAILED:
+            lines.append(f"  ... and {len(report.unusable) - SHOW_FAILED} more")
+    if report.failed:
+        lines.append(f"{len(report.failed)} lights couldn't be converted:")
+        lines.extend(f"  {path}: {why}" for path, why in report.failed[:SHOW_FAILED])
+        if len(report.failed) > SHOW_FAILED:
+            lines.append(f"  ... and {len(report.failed) - SHOW_FAILED} more")
+        lines.append("  They will be tried again next run.")
+    if report.folder_errors:
+        lines.append(f"{len(report.folder_errors)} session folders couldn't be used:")
+        lines.extend(f"  {error}" for error in report.folder_errors)
+    if report.converted:
+        lines.append(f"The .star files are under {output_root}.")
+    return lines
 
 
 @click.group()
@@ -26,6 +191,149 @@ def main():
     type=click.Path(file_okay=False, path_type=Path),
     help="Folder to write the .star files into (mirrors ORIGIN_ROOT).",
 )
-def convert(origin_root, output_root):
-    """Convert every new frame found under ORIGIN_ROOT."""
-    raise click.ClickException("convert is not implemented yet")
+@click.option(
+    "--since",
+    type=click.DateTime(formats=["%Y-%m-%d"]),
+    help="Only convert sessions that started on or after this date "
+    "(YYYY-MM-DD). Without it, a first run converts only the last 3 days.",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="List the lights that would be converted; convert and record nothing.",
+)
+@click.option(
+    "--config",
+    "config_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help=f"Settings file to use (or set {CONFIG_ENV}).",
+)
+@click.option(
+    "--record",
+    "record_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help=f"Conversion record to use (or set it in the settings, or {RECORD_ENV}).",
+)
+@click.option(
+    "--log-file",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help=f"Where to append the log; by default {LOG_NAME} in the output folder.",
+)
+@click.option("-v", "--verbose", is_flag=True, help="Show every log message.")
+def convert(
+    origin_root,
+    output_root,
+    since,
+    dry_run,
+    config_path,
+    record_path,
+    log_file,
+    verbose,
+):
+    """Convert every new light frame found under ORIGIN_ROOT.
+
+    ORIGIN_ROOT is a copy of the Origin's images, such as a FileZilla copy.
+    Finish copying before running. A light is converted at most once, ever:
+    the conversion record remembers it even after its .star file is deleted.
+    """
+    config = _load_config(config_path)
+    if not dry_run and not config.observer:
+        where = resolve_config_path(config_path)
+        msg = (
+            f'no AAVSO observer code: add a line such as observer = "XYZ" to '
+            f"{where}, or create it with: origin2sl init-config --observer XYZ"
+        )
+        raise click.ClickException(msg)
+    record_file = resolve_record_path(record_path or config.record)
+    if log_file is None and not dry_run:
+        log_file = output_root / LOG_NAME
+
+    with _logging(log_file, verbose):
+        logger = logging.getLogger("origin2sl")
+        logger.info(
+            "origin2sl %s: %s%s -> %s",
+            __version__,
+            "dry run of " if dry_run else "",
+            origin_root,
+            output_root,
+        )
+        logger.info("settings: %s", config.describe_source())
+        logger.info("conversion record: %s", record_file)
+        try:
+            record = ConversionRecord(record_file, __version__, create=not dry_run)
+        except (OSError, ValueError) as error:
+            msg = f"can't open the conversion record {record_file}: {error}"
+            raise click.ClickException(msg) from error
+        with record:
+            report = convert_tree(
+                LocalSource(origin_root),
+                output_root,
+                _no_photometry if dry_run else make_processor(config),
+                record=record,
+                since=since.date() if since else None,
+                dry_run=dry_run,
+            )
+        lines = _summary(report, output_root, dry_run)
+        for line in lines:
+            logging.getLogger(SUMMARY_LOGGER).info("%s", line.strip())
+
+    click.echo("\n".join(lines))
+    if log_file is not None:
+        click.echo(f"Log: {log_file}")
+    if not report.ok:
+        raise SystemExit(1)
+
+
+@main.command("init-config")
+@click.option(
+    "--observer",
+    required=True,
+    help="Your AAVSO observer code.",
+)
+@click.option(
+    "--config",
+    "config_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Where to write it; by default the usual place (see: origin2sl paths).",
+)
+def init_config(observer, config_path):
+    """Write a starting settings file, with your observer code filled in."""
+    from origin2sl.config import OBSERVER_CODE
+
+    code = observer.strip().upper()
+    if not OBSERVER_CODE.fullmatch(code):
+        msg = f"{observer!r} doesn't look like an AAVSO observer code"
+        raise click.BadParameter(msg, param_hint="--observer")
+    where = resolve_config_path(config_path)
+    try:
+        write_config_template(where, code)
+    except FileExistsError as error:
+        msg = f"{where} already exists; edit it instead"
+        raise click.ClickException(msg) from error
+    click.echo(f"Wrote {where}")
+    click.echo("Open it in a text editor to set your elevation and other settings.")
+
+
+@main.command()
+@click.option(
+    "--config",
+    "config_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Settings file to use.",
+)
+def paths(config_path):
+    """Show where the settings file and the conversion record are."""
+    where = resolve_config_path(config_path)
+    state = "" if where.is_file() else " (not created yet)"
+    click.echo(f"Settings file:     {where}{state}")
+    config = _load_config(config_path)
+    record_file = resolve_record_path(config.record)
+    if record_file.is_file():
+        with ConversionRecord(record_file, __version__) as record:
+            state = (
+                f" ({record.count(CONVERTED)} lights converted, "
+                f"{record.count(UNUSABLE)} found unusable)"
+            )
+    else:
+        state = " (not created yet)"
+    click.echo(f"Conversion record: {record_file}{state}")

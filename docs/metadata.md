@@ -2,7 +2,7 @@
 
 Every `.star` file carries metadata about the observation: when, where, who, with
 what. This note says where each value comes from. Code: `src/origin2sl/metadata.py`
-and `src/origin2sl/config.py` (milestone 7).
+and `src/origin2sl/config.py`; bandaid is called from `src/origin2sl/photometry.py`.
 
 ## 1. Three sources
 
@@ -30,7 +30,7 @@ the header values.
 | `tel_manufac` | `"Celestron"` (profile) | |
 | `tel_model`, `tel_firmware` | header `CREATOR` (`Origin 1.4.6084`) | |
 | `adc_depth` | 16 (profile) | |
-| `largest_usable_adu_value` | the frame's calibrated saturation ceiling | From calibration (`docs/calibration.md` 3.5), passed per frame in milestone 8. The profile's 50000 is only a fallback. |
+| `largest_usable_adu_value` | the frame's calibrated saturation ceiling | From calibration (`docs/calibration.md` 3.5), passed per frame as user metadata. The profile's 50000 is used only while bandaid prepares a folder (finding stars to measure the FWHM), where a lower ceiling is harmless. |
 | `egain` | 0.175 (profile) | Provisional; see the profile's notes. |
 | `refframe` | `"ICRS"` (profile) | |
 | `stack` | header `STACKCNT`, else 1 | Raw lights have none, so 1. |
@@ -60,7 +60,7 @@ elevation_m = 312       # site elevation above sea level, in metres
 
 Where origin2sl looks for it, in order:
 
-1. a file named with `--config` (milestone 8);
+1. a file named with `--config`;
 2. the `ORIGIN2SL_CONFIG` environment variable;
 3. the default place:
    - Windows: `%APPDATA%\origin2sl\config.toml`
@@ -71,8 +71,9 @@ A missing file at the default place is not an error: every setting takes its def
 and the run stops with a clear message the first time it needs the observer code. A
 file named with `--config` or the environment variable must exist.
 
-`write_config_template` writes a commented starting file; the command-line program
-will offer it (milestone 8), so a new user doesn't have to write TOML from scratch.
+`origin2sl init-config --observer XYZ` writes a commented starting file
+(`write_config_template`), so a new user doesn't have to write TOML from scratch, and
+`origin2sl paths` shows where it is (`docs/cli.md`).
 Mistakes are reported with the file and the setting: an unknown key (a typo such as
 `obsever`), a value of the wrong kind, a latitude out of range, an unknown zone name.
 

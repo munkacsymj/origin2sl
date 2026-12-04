@@ -444,7 +444,12 @@ noticed yet.
 #### What this needs from bandaid
 
 - A per-frame `largest_usable_adu_value` (for `S_cal`), instead of only the
-  profile value. This replaces milestone 2b's per-color saturation item.
+  profile value. This replaces milestone 2b's per-color saturation item. **Met
+  without a fork change:** bandaid's `process_frame` lays per-frame user metadata
+  over the header values, so origin2sl passes `S_cal` there
+  (`src/origin2sl/photometry.py`), and it is what the `.star` file reports. Only
+  bandaid's batch preparation (choosing stars for the FWHM) still uses the
+  profile's 50000, which errs on the safe side.
 - Where the step 1 parameters live: in the bandaid instrument profile, or in
   origin2sl's own profile. The bandaid profile would be the natural place if other
   telescopes are to use the same scheme. Until upstream agrees, origin2sl can keep

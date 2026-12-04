@@ -107,11 +107,11 @@ Milestones, roughly in order:
 
 - **Install guide for Windows** (`docs/install-windows.md`, done): step by step, assuming no prior Python experience (Python 3.12+, `uv`, **git**, which the bandaid dependencies need).
 - **User guide** (`docs/user-guide.md`, done): copying a night with FileZilla, running origin2sl on the copy, outputs, log messages, what each error means. It must say plainly: **finish the FileZilla copy completely before starting origin2sl.** origin2sl doesn't detect a folder that is still arriving (a missing dark or flat is a D6 error; a cut-short light is skipped until the next run). It must also cover the conversion record: where it lives, copying it to a new laptop, and the cautious first run (`docs/conversion-record.md`).
-- **Architecture:** module map, data flow, the image-source layer, how origin2sl relates to bandaid and to the fork branch.
-- **Origin data notes:** file inventory, header and `info.json` keywords, firmware differences.
+- **Architecture** (`docs/architecture.md`, done): module map, data flow, the image-source layer, how origin2sl relates to bandaid and to the fork branch.
+- **Origin data notes** (`docs/origin-data.md`, done): file inventory, header and `info.json` keywords, firmware differences.
 - **Calibration design note** (from Phase 1 milestone 3).
-- **Developer workflow:** branches, PRs, running tests (including the FTP test server), how Mark reviews Phase 2 work.
-- **Phase 2 task list** with acceptance criteria.
+- **Developer workflow** (`docs/developer-workflow.md`, done): branches, PRs, running tests (including the FTP test server), how Mark reviews Phase 2 work.
+- **Phase 2 task list** with acceptance criteria (`docs/phase2-tasks.md`, drafted; Mark to confirm).
 - **Start-here page** (`start_here.md`, done): what the project is, reading order, the three target operating systems.
 - **Troubleshooting** (`docs/troubleshooting.md`, done), **glossary** (`docs/glossary.md`, done; astronomy and software terms), and the decision log above.
 - **`CLAUDE.md`** in the repo, so Claude Code sessions start with this context.
@@ -119,6 +119,8 @@ Milestones, roughly in order:
 - **Personal details out of the public repo:** refer to people by role (lead developer, Phase 2 developer, observer) in PLAN.md and the notes; no home-folder paths (`docs/ftp-test-server.md`); a made-up camera serial in `docs/conversion-record.md`'s example; nothing about the Phase 2 developer's home or equipment. Anything personal goes in material given to the Phase 2 developer directly, not in the repo.
 
 ## Phase 2 — telescope integration (Phase 2 developer, Windows + Origin)
+
+`docs/phase2-tasks.md` expands this list into tasks with "done when" checks.
 
 1. **Onboarding:** install from the guide, then reproduce the Phase 1 results on a subset of the sample data **before** working with the telescope's own data.
 2. **Real telescope data, the FileZilla way:** copy a few nights with FileZilla and run origin2sl on the copies. Turn every loud error and firmware difference into a GitHub issue or PR. This is the first useful release for the observer.

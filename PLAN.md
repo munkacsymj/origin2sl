@@ -5,7 +5,7 @@ Status: draft, agreed 2026-11-30 · Owner: Mark
 `origin2sl` converts Celestron Origin raw frames (`Light*.fits`) into AAVSO `.star`
 starlist files: dark/flat calibration (from image2sl) followed by photometry and
 starlist writing (from bandaid). The top-level description is the original project
-brief, `Origin2SL.md` (not yet in the repo; see the handover package below).
+brief, `docs/original-description.md`.
 
 ## How images get off the telescope
 
@@ -115,7 +115,7 @@ Milestones, roughly in order:
 - **Phase 2 task list** with acceptance criteria.
 - **Troubleshooting, glossary** (astronomy and software terms), and the decision log above.
 - **`CLAUDE.md`** in the repo, so Claude Code sessions start with this context.
-- **Original description** as `docs/original-description.md`: the top-level description, with personal details removed (people's names other than Mark's, home-folder paths, gendered references to the observer) and a note at the top marking it as the original brief, superseded where this plan differs (USB → FTP, D8; site pick-list, D1/D2; bias file and `Light0001` numbering).
+- **Original description** as `docs/original-description.md` (done): the top-level description, with personal details removed (people's names other than Mark's, home-folder paths, gendered references to the observer) and a note at the top marking it as the original brief, superseded where this plan differs (USB → FTP, D8; site pick-list, D1/D2; bias file and `Light0001` numbering).
 - **Personal details out of the public repo:** refer to people by role (lead developer, Phase 2 developer, observer) in PLAN.md and the notes; no home-folder paths (`docs/ftp-test-server.md`); a made-up camera serial in `docs/conversion-record.md`'s example; nothing about the Phase 2 developer's home or equipment. Anything personal goes in material given to the Phase 2 developer directly, not in the repo.
 
 ## Phase 2 — telescope integration (Phase 2 developer, Windows + Origin)

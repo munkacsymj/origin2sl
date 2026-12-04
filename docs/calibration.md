@@ -33,7 +33,8 @@ All frames are 3856×2180, 16-bit, `BAYERPAT=GBRG`. The dark, bias and flat are
 masters: `NSTACK` gives the number of frames the Origin combined. The dark and bias
 were taken the night before the lights; the flat was taken that night too.
 
-The bias is not mentioned in the top-level description, so D6 (exactly one dark and
+The bias is not mentioned in the top-level description
+(`docs/original-description.md`), so D6 (exactly one dark and
 one flat) says nothing about it. This note treats it as optional (section 3.4).
 
 ## 2. What the sample data shows

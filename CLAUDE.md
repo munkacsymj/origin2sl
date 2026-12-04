@@ -12,6 +12,8 @@ conversion record (SQLite) makes sure no light is ever converted twice.
 
 Terms: `docs/glossary.md`. Plan, decision log (D1–D11), milestones and open items:
 `PLAN.md`.
+Original brief (background only; the plan wins where they differ):
+`docs/original-description.md`.
 
 ## Who you are working with
 

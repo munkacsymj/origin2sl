@@ -25,7 +25,7 @@ observer code (here `XYZ`) filled in. It never overwrites an existing file. Edit
 origin2sl paths
 ```
 
-shows where the settings file and the conversion record are, and how many frames the
+shows where the settings file and the conversion record are, and how many lights the
 record holds.
 
 ## 2. Converting

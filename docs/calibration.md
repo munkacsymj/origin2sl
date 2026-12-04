@@ -400,7 +400,7 @@ Saturation can happen at any step of it. So a single raw number, adjusted by the
 the way image2sl does, can't describe every telescope.
 
 image2sl's `flat_scaled_saturation` divides one raw level by the mean flat value of
-each color. It was designed around the Dwarf mini, where the flat is nearly uniform
+each color. It was designed around the Dwarf Mini, where the flat is nearly uniform
 (2.2), so the approximation did little harm there. As a general rule it is
 approximate in both directions: a saturated pixel with an above-average flat value
 lands below the threshold and is missed, and an unsaturated pixel with a

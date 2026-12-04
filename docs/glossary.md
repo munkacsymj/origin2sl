@@ -101,7 +101,7 @@ the *pedestal* and any fixed pattern the camera adds to every image. File:
 remains is light from the sky: subtract the *dark*, divide by the *flat*. In short,
 `calibrated = (light − dark) / flat`; `docs/calibration.md` has the details.
 
-**Calibration frames.** The *dark*, *flat* and *bias* together.
+**Calibration frames (calibration files).** The *dark*, *flat* and *bias* together.
 
 **Dark (dark frame).** An image taken with no light reaching the sensor, with the
 same exposure as the lights. It shows the signal the sensor makes by itself from
@@ -296,9 +296,12 @@ converter, built and tested without a telescope. Phase 2: working with a real Or
 (reading by FTP, a simple window-based program, robustness). Phase 3: sending
 starlists to the AAVSO automatically (*upload mode*).
 
-**Sample tree.** A copy of three real Origin sessions of V426 Ophiuchi (2026-08-29,
-ISO 100, 360 lights, about 6 GB) used to develop and check Phase 1. It is too large
-for the repository.
+**Sample tree.** A copy of three real Origin sessions of V426 Ophiuchi, taken on the
+night of 2026-08-29 at ISO 100, used to develop and check Phase 1. Its session
+folders are `V426_Ophiuchi_2026-08-29_20-43-40`, `V426_Ophiuchi_2026-08-29_21-40-36`
+and `V426_Ophiuchi_2026-08-29_22-36-53`, with 120 lights each (360 in all, about
+6 GB). The copy is in a folder called `V426_Ophi_Aug29_ISO_100`. It is too large for
+the repository.
 
 **Save-only mode, upload mode.** In save-only mode (the only mode so far) origin2sl
 saves `.star` files and the observer uploads them to the AAVSO in a web browser. In
@@ -386,6 +389,10 @@ repository is one project under git. origin2sl's is public, at
 **GitHub.** The website that hosts the repository, its pull requests and its CI.
 
 **Glob.** A file-name pattern with wildcards: `dark*.fits` matches `dark0003.fits`.
+
+**GUI (graphical user interface).** A program used through windows, buttons and
+menus instead of typed commands. Phase 2 adds a simple one ("thin GUI") to origin2sl;
+the notes also call it the window-based program.
 
 **In memory.** Kept in the computer's working memory instead of written to disk.
 origin2sl hands calibrated frames to bandaid in memory.

@@ -14,8 +14,8 @@ the [glossary](glossary.md).
 The conversion record stops origin2sl from making the same starlist twice. The AAVSO
 starlist pipeline (the AAVSO's system that receives starlists) already rejects
 duplicate starlists, so a duplicate does no harm to the
-data. It does waste the observer's time: converting a frame takes a fraction of a
-second of calibration plus the photometry, and a full night is hundreds of frames.
+data. It does waste the observer's time: converting a light takes a fraction of a
+second of calibration plus the photometry, and a full night is hundreds of lights.
 Observers are expected to delete `.star` files once they are uploaded, so the
 existence of a `.star` file can't be the test. The record is.
 
@@ -27,12 +27,12 @@ recorded light again on its own, whatever happens afterwards:
 | The `.star` file is deleted (uploaded and cleaned up) | Nothing. |
 | A whole output folder, or the whole output tree, is deleted | Nothing. Output folders are created only for new lights. |
 | The run writes to a different output folder | Nothing. The record is per user, not per output folder. |
-| The same night is copied again, or the run is pointed at a different root | Nothing. Frames are keyed by name, not by path or time. |
+| The same night is copied again, or the run is pointed at a different image root | Nothing. Lights are keyed by name, not by path or time. |
 | The folder's dark, flat or bias changes | Logs one line per folder: "N lights were converted with other calibration files; not converted again". |
 | The telescope purges old folders, or the observer deletes raw frames | Nothing. The rows stay (see section 5). |
 | `.star` files pile up (save-only mode, never cleaned) | Nothing. The record doesn't depend on them. |
 
-Converting frames again on purpose (for example after a calibration fix) will need
+Converting lights again on purpose (for example after a calibration fix) will need
 an explicit option. There is none yet.
 
 ### Lights that can't be converted
@@ -42,7 +42,7 @@ Some lights can't give a starlist at all: cloud, wind or the telescope moving
 (bandaid can't work out which part of the sky the light shows). Trying them on every run
 would only repeat the same photometry for the same answer, so they are recorded too,
 with outcome `unusable` and bandaid's reason, and are not tried again. A cloudy run
-of frames is not a failure: the run's exit status stays 0.
+of lights is not a failure: the run's exit status stays 0.
 
 Only failures that belong to the light itself count. These are bandaid's error
 names: `TooFewStarsError`,
@@ -59,7 +59,7 @@ recorded, and the next run tries the light again:
 - a light cut short (still being copied), or a calibration error;
 - a folder whose preparation failed on 5 lights: its remaining lights wait.
 
-## 2. How a frame is identified
+## 2. How a light is identified
 
 Each light has a **frame key**:
 
@@ -74,9 +74,9 @@ Origin678C-0123456789abcdef0/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits
   telescopes apart, even if both start the same target in the same second, and even
   if both share one laptop and one record. It is read from the first light's header
   (the first few kB of the file), once per folder per run. Old firmware (1.0.4194)
-  has no `CAMERA` keyword; those frames use `unknown-camera`.
+  has no `CAMERA` keyword; those lights use `unknown-camera`.
 - **Not used:** the path under the image root, the output path, the file's size or
-  modification time. Each of those changes when a night is re-copied or the root is
+  modification time. Each of those changes when a night is re-copied or the image root is
   chosen differently, which would cause duplicates.
 
 Cameras can reportedly be swapped between telescopes. That doesn't matter here: the
@@ -105,7 +105,7 @@ One SQLite file per user. In order of precedence:
 
 `%LOCALAPPDATA%` isn't included in most Windows backups or OneDrive sync. An observer
 who wants the record backed up can point it at a folder that is, such as one under
-Documents. `origin2sl paths` shows which file is in use and how many frames it
+Documents. `origin2sl paths` shows which file is in use and how many lights it
 holds.
 
 ## 4. The first run
@@ -129,7 +129,7 @@ laptop (or point the setting at it) before the first run. The user guide must sa
 ## 5. Size, and possible pruning later
 
 The record is never pruned. It grows by about 1 kB per frame: about 340 kB for the
-360-frame sample night, or about 30 MB a year at one such night a week. Lookups use the
+360-light sample night, or about 30 MB a year at one such night a week. Lookups use the
 key, so size doesn't slow a run.
 
 **Possible future capability: purge rows whose light is gone.** Once a light no longer
@@ -155,7 +155,7 @@ Phase 3) will need the record to tell "converted" from "uploaded". `PLAN.md` Pha
 item 5 has the current plan. The additions sketched here, as new columns:
 
 - the upload time and the pipeline's starlist ID, once the server accepts it;
-- so that a frame converted but not yet uploaded is uploaded on the next run, not
+- so that a light converted but not yet uploaded is uploaded on the next run, not
   converted again;
 - and, optionally, origin2sl deleting the `.star` file itself after a confirmed
   upload.

@@ -50,8 +50,9 @@ the lights (Light0001.fits …) and the dark, flat and bias
 The work is split into three *phases* (details in [PLAN.md](PLAN.md)):
 
 - **Phase 1 (nearly done):** the converter itself, a command-line program built and
-  tested without a telescope, using a copy of three real Origin sessions (the
-  *sample tree*).
+  tested without a telescope, using a copy of three real Origin sessions of V426
+  Ophiuchi from the night of 2026-08-29 (the *sample tree*: session folders
+  `V426_Ophiuchi_2026-08-29_20-43-40`, `_21-40-36` and `_22-36-53`).
 - **Phase 2 (next):** working with a real Origin: running origin2sl on real nights,
   reading images straight from the telescope over Wi-Fi, a simple window-based
   program instead of typed commands, and making it robust.

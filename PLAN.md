@@ -34,10 +34,10 @@ finishes the next time it is started.
 |---|----------|------|
 | D1 | Site position comes from the Origin's GPS (`LATITUDE`/`LONGITUD` header keywords). Elevation is fixed at **1.0 m** for now (the header reports `ALTITUDE=0`). The AAVSO sites pick-list waits for upload mode. | 2026-11-30 |
 | D2 | Phase 1 delivers a **command-line program**. A thin GUI (site pick-list, progress, messages) is Phase 2 work. | 2026-11-30 |
-| D3 | If the dark's ISO differs from the lights' ISO, calibrate anyway and log a **quiet warning** (one log line per directory, not an interactive prompt). Mark is working on a procedure to make calibration frames at the right ISO. *Revised:* the dark is now also scaled to the lights' ISO (`docs/calibration.md` 3.1); the warning stays. | 2026-11-30 |
+| D3 | If the dark's ISO differs from the lights' ISO, calibrate anyway and log a **quiet warning** (one log line per session folder, not an interactive prompt). Mark is working on a procedure to make calibration frames at the right ISO. *Revised:* the dark is now also scaled to the lights' ISO (`docs/calibration.md` 3.1); the warning stays. | 2026-11-30 |
 | D4 | Work from **our own bandaid branch** (`origin-support` on munkacsymj/bandaid). Submit PRs to `mwcraig/bandaid`, but don't block on them; origin2sl pins to a fork commit until they merge. | 2026-11-30 |
 | D5 | Don't wait for Phase 2 (a telescope and its FTP server). Phase 1 reads images through an **image-source layer** whose first source is a plain local folder. | 2026-11-30 |
-| D6 | A directory without exactly one `dark*.fits` and one `flat.fits` is a **loud, fatal error** (from the description). | 2026-11-30 |
+| D6 | A session folder without exactly one `dark*.fits` and one `flat.fits` is a **loud, fatal error** (from the description). | 2026-11-30 |
 | D7 | Phase 1 supports save-only mode only. Upload mode (pushing `.star` files straight to the pipeline) is **Phase 3** (see `Starlist Push Utility Connecting to the Pipeline.md`). | 2026-11-30; Phase 3 added 2026-12-04 |
 | D8 | Images come off the Origin by **FTP over Wi-Fi**, not USB. USB support is dropped from the plan. | 2026-11-30 |
 | D9 | origin2sl **never changes anything on the Origin**. The FTP source may only list and download; it never deletes, renames, uploads or creates folders, and a test enforces this. | 2026-11-30 |
@@ -46,10 +46,10 @@ finishes the next time it is started.
 
 ## What the sample data shows (2026-11-30)
 
-The sample tree, `V426_Ophi_Aug29_ISO_100` (not in the repo), has three session folders with 120 lights each, about 6 GB in total (about 17 MB per frame). Firmware is Origin 1.4.6084.
+The sample tree, `V426_Ophi_Aug29_ISO_100` (not in the repo), has three session folders, `V426_Ophiuchi_2026-08-29_20-43-40`, `_21-40-36` and `_22-36-53`, with 120 lights each, about 6 GB in total (about 17 MB per frame). Firmware is Origin 1.4.6084.
 
 - **Files in each session folder:** `Light0001.fits` … `Light0120.fits`, `FinalStackedMaster.tiff`, `info.json`, `dark0003.fits`, `dark0003.json`, `flat.fits` and **`bias0003.fits`** (the bias isn't mentioned in the description).
-- **Time:** `DATE-OBS` is local time, and the header also has `TIMEZONE= '-0400'`. `info.json` `dateTime` includes the offset too. A manual timezone setting is a fallback only. Older firmware (1.1.4233, in image2sl's notes) had neither.
+- **Time:** `DATE-OBS` is local time, and the header also has `TIMEZONE= '-0400'`. `info.json` `dateTime` includes the offset too. A manual time-zone setting is a fallback only. Older firmware (1.1.4233, in image2sl's notes) had neither.
 - **Calibration frames in this sample:** the dark and flat are byte-identical in all three folders. This is not true of Origin data in general; other data sets have different calibration files in different folders (D10).
 - **ISO and age:** the dark and bias are ISO 500, from the night before (2026-08-28). The flat and lights are ISO 100.
 - **Dark vs bias:** the medians agree (4975 vs 4989), but pixel by pixel they don't: about 4% of pixels are hot. Hot pixels in the ISO 100 lights are about 0.19× their height in the ISO 500 dark, so the dark must be scaled by ISO (see `docs/calibration.md`).
@@ -122,7 +122,7 @@ Milestones, roughly in order:
 
 1. **Onboarding:** install from the guide, then reproduce the Phase 1 results on a subset of the sample data **before** working with the telescope's own data.
 2. **Real telescope data, the FileZilla way:** copy a few nights with FileZilla and run origin2sl on the copies. Turn every loud error and firmware difference into a GitHub issue or PR. This is the first useful release for the observer.
-3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full FTP directory listing from the Origin.
+3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full listing of the Origin's FTP folders.
 4. **FTP image source:** read directly from the Origin's FTP server, using `ftplib` from Python's standard library.
    - Developed and tested against the local FTP test server first, then against the Origin.
    - List and download only (D9), with a test that fails if any other FTP command is sent.
@@ -133,11 +133,11 @@ Milestones, roughly in order:
 6. **Robustness:** large nights, interrupted runs, the Origin going to sleep mid-transfer.
 7. **Packaging:** possibly a one-click install for other observers.
 
-## Phase 3 — direct link to the Starlist Pipeline (upload mode)
+## Phase 3 — direct link to the starlist pipeline (upload mode)
 
 *Background only for Phase 2: Phase 3 is later work, much of it in the pipeline's own code.*
 
-origin2sl pushes `.star` files straight to the AAVSO Starlist Pipeline over HTTPS, with no browser, and reads the observer's registered sites (elevation, time zone). Today starlists reach the pipeline only by the observer uploading them in the browser webapp ("pull").
+origin2sl pushes `.star` files straight to the AAVSO starlist pipeline over HTTPS, with no browser, and reads the observer's registered sites (elevation, time zone). Today starlists reach the pipeline only by the observer uploading them in the browser webapp ("pull").
 
 Sources: a design discussion about a pipeline starlist push utility (2026-11-29/30, held while working in the pipeline's `django-stwg` repository), and the utility developer's design note `Starlist Push Utility Connecting to the Pipeline.md` (not in the repo; also a claude.ai doc). Endpoint paths and field names in that note are placeholders until 3a publishes the OpenAPI spec.
 
@@ -203,7 +203,7 @@ Needs 3a's spec and staging for the end-to-end work. Work against the draft spec
 - A real Origin data set whose folders have different calibration files, to test per-folder calibration (D10).
 - Whether bias level depends on ISO. This decides how much the D3 mismatch matters.
 - The camera gain: a photon-transfer measurement per Bayer channel to replace the provisional bandaid value.
-- Observer code: a config value for now. Confirm the first observer's AAVSO observer code.
+- Observer code: a setting in the settings file for now. Confirm the first observer's AAVSO observer code.
 - **The Phase 2 telescope's firmware version and camera.** Celestron's release notes (`docs/calibration.md` 2.3) show two Origin cameras (178 and 678) and many firmware changes to FITS headers, image orientation and calibration files. The current stable firmware is 1.5.6286, newer than the sample's 1.4.6084. Its first data set gets the same checks as the sample before the profile is trusted.
 - **The Phase 2 telescope's cameras.** An Origin owner reports that Celestron says cameras can be swapped by the owner, even night to night (unconfirmed). Which camera or cameras does it have (178, 678), and are they swapped? If both, frames from each on the same firmware would show whether the white balance belongs to the camera or the firmware.
 - When the per-color white balance of firmware 1.0.4194 stopped, and whether it belongs to the firmware or the camera. The release notes don't say.

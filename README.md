@@ -13,6 +13,8 @@ Output goes to a local folder tree that mirrors the telescope's folder structure
 A record of converted frames lets an interrupted run pick up where it stopped, and
 makes sure no frame is ever converted twice (see `docs/conversion-record.md`).
 
+New to the project? Read [start_here.md](start_here.md) first.
+
 **Status:** early development. Only save-only mode (no upload to AAVSO) is planned
 for the first release.
 

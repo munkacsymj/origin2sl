@@ -113,6 +113,7 @@ Milestones, roughly in order:
 - **Calibration design note** (from Phase 1 milestone 3).
 - **Developer workflow:** branches, PRs, running tests (including the FTP test server), how Mark reviews Phase 2 work.
 - **Phase 2 task list** with acceptance criteria.
+- **Start-here page** (`start_here.md`, done): what the project is, reading order, the three target operating systems.
 - **Troubleshooting, glossary** (astronomy and software terms), and the decision log above.
 - **`CLAUDE.md`** in the repo, so Claude Code sessions start with this context.
 - **Original description** as `docs/original-description.md` (done): the top-level description, with personal details removed (people's names other than Mark's, home-folder paths, gendered references to the observer) and a note at the top marking it as the original brief, superseded where this plan differs (USB → FTP, D8; site pick-list, D1/D2; bias file and `Light0001` numbering).

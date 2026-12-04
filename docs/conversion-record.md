@@ -56,7 +56,7 @@ Each light has a **frame key**:
 
 ```
 <camera ID>/<session folder name>/<light file name>
-Origin678C-f27cc84275dc341b5/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits
+Origin678C-0123456789abcdef0/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits
 ```
 
 - **Session folder name.** The Origin names each folder after the target and the

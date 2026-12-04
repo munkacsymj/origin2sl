@@ -16,10 +16,11 @@ It serves a folder tree:
 
 ## Running it by hand
 
-Serve the sample tree on port 2121:
+Serve the sample tree (or any folder of Origin images) on port 2121, with
+`<sample-tree>` replaced by its folder:
 
 ```bash
-uv run python -m origin2sl.devtools.ftp_server /home/IMAGES/SMART_TELESCOPES/ORIGIN2SL/V426_Ophi_Aug29_ISO_100 --port 2121
+uv run python -m origin2sl.devtools.ftp_server <sample-tree> --port 2121
 ```
 
 Then point any FTP client at `ftp://127.0.0.1:2121/` with anonymous login. FileZilla

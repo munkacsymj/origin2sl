@@ -261,7 +261,7 @@ Consequences:
   Celestron says owners can swap cameras, even from night to night (unconfirmed:
   secondhand, not yet found in Celestron's documentation). So the camera is
   identified from each frame: from `CAMERA` (model and serial, e.g.
-  `Origin678C-f27cc84275dc341b5`, present since 1.2.5227), or from the frame size
+  `Origin678C-0123456789abcdef0`, present since 1.2.5227), or from the frame size
   when `CAMERA` is missing (3856×2180 for the 678; 3056×2048, probably the 178). The
   firmware (`CREATOR`) then only says what the firmware does to the data: headers,
   white balance, orientation.
@@ -608,7 +608,7 @@ across the frame in each channel.
   for. With a dark that includes the pedestal, like the 2026 one, it subtracts the
   pedestal twice. origin2sl decides per dark (section 4) instead.
 - Which firmware version dropped the white balance, between 1.0.4194 and 1.4.6084.
-  Data from versions in between would settle it, and show which kind Sandhya's
+  Data from versions in between would settle it, and show which kind the Phase 2
   telescope produces.
 - Whether the old firmware's absolute factors are the balance values ÷ 64 (2.1).
   Only the ratios between colors are proven.

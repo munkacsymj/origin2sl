@@ -64,22 +64,24 @@ The work is split into three *phases* (details in [PLAN.md](PLAN.md)):
 |---|---|---|---|
 | 1 | This page | The overview, and git in one page (section 8) | First |
 | 2 | [docs/glossary.md](docs/glossary.md) | Every term the project uses, in plain words | Skim now; come back whenever a word is unfamiliar |
-| 3 | [README.md](README.md) | How to install and run origin2sl and its tests | Before installing |
-| 4 | [docs/cli.md](docs/cli.md) | Every command and option, what the program shows, what happens when a light fails | Before your first run |
-| 5 | [PLAN.md](PLAN.md) | The plan: numbered decisions (D1, D2, …), Phase 1 milestones, Phase 2 tasks, open questions | Before starting Phase 2 work. The decision table is worth reading closely |
-| 6 | [docs/conversion-record.md](docs/conversion-record.md) | Why and how origin2sl remembers what it has converted | Before changing how runs or folders work |
-| 7 | [docs/metadata.md](docs/metadata.md) | Where each value in a starlist (time, place, observer) comes from, and the settings file | When setting up, or when a value looks wrong |
-| 8 | [docs/ftp-test-server.md](docs/ftp-test-server.md) | A pretend Origin FTP server for testing | Before working on reading images over FTP |
-| 9 | [docs/calibration.md](docs/calibration.md) | How images are calibrated, and the measurements behind it | Only when working on calibration. It is long and detailed; sections 1, 3 and 4 are the core |
-| 10 | [docs/original-description.md](docs/original-description.md) | The project's original brief | Background only. Where it differs from PLAN.md, the plan wins |
+| 3 | [docs/install-windows.md](docs/install-windows.md) | Installing everything on Windows, step by step | Before installing |
+| 4 | [docs/user-guide.md](docs/user-guide.md) | Converting a night: copying, running, reading the summary, uploading, the conversion record | Before your first run |
+| 5 | [docs/troubleshooting.md](docs/troubleshooting.md) | What each message means and what to do | When something goes wrong |
+| 6 | [README.md](README.md) | The project's short front page, with the developer commands | Any time |
+| 7 | [docs/cli.md](docs/cli.md) | Every command and option, what the program shows, what happens when a light fails | Before your first run |
+| 8 | [PLAN.md](PLAN.md) | The plan: numbered decisions (D1, D2, …), Phase 1 milestones, Phase 2 tasks, open questions | Before starting Phase 2 work. The decision table is worth reading closely |
+| 9 | [docs/conversion-record.md](docs/conversion-record.md) | Why and how origin2sl remembers what it has converted | Before changing how runs or folders work |
+| 10 | [docs/metadata.md](docs/metadata.md) | Where each value in a starlist (time, place, observer) comes from, and the settings file | When setting up, or when a value looks wrong |
+| 11 | [docs/ftp-test-server.md](docs/ftp-test-server.md) | A pretend Origin FTP server for testing | Before working on reading images over FTP |
+| 12 | [docs/calibration.md](docs/calibration.md) | How images are calibrated, and the measurements behind it | Only when working on calibration. It is long and detailed; sections 1, 3 and 4 are the core |
+| 13 | [docs/original-description.md](docs/original-description.md) | The project's original brief | Background only. Where it differs from PLAN.md, the plan wins |
 
 `CLAUDE.md` is a briefing for Claude Code. You don't need to read it, but Claude
 reads it at the start of every session.
 
-Still to be written for the handover: an install guide for Windows, a user guide,
-an architecture overview, notes on the Origin's files, a developer workflow guide,
-the Phase 2 task list and a troubleshooting guide. Until they exist, README and the
-notes above cover the same ground in less detail.
+Still to be written for the handover: an architecture overview, notes on the
+Origin's files, a developer workflow guide and the Phase 2 task list. Until they
+exist, the notes above cover the same ground in less detail.
 
 ## 5. Operating systems
 

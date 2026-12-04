@@ -3,8 +3,8 @@
 origin2sl is a command-line program: you run it by typing commands in a terminal (on
 Windows, PowerShell). That was decision D2 in `PLAN.md`; a window-based program comes
 in Phase 2. This note lists every command and option, what the program shows, and
-what happens when something goes wrong. A step-by-step user guide is still to be
-written. Code: `src/origin2sl/cli.py`.
+what happens when something goes wrong. For a step-by-step walk-through, see the
+[user guide](user-guide.md). Code: `src/origin2sl/cli.py`.
 
 The commands below start with `origin2sl`. When running from the repository folder,
 as for now, put `uv run` in front: `uv run origin2sl paths`. Words such as *light*,

@@ -105,15 +105,15 @@ Milestones, roughly in order:
 
 ## Handover documentation package (end of Phase 1)
 
-- **Install guide for Windows:** step by step, assuming no prior Python experience (Python 3.12+, `uv`, **git**, which the bandaid dependencies need).
-- **User guide:** copying a night with FileZilla, running origin2sl on the copy, outputs, log messages, what each error means. It must say plainly: **finish the FileZilla copy completely before starting origin2sl.** origin2sl doesn't detect a folder that is still arriving (a missing dark or flat is a D6 error; a cut-short light is skipped until the next run). It must also cover the conversion record: where it lives, copying it to a new laptop, and the cautious first run (`docs/conversion-record.md`).
+- **Install guide for Windows** (`docs/install-windows.md`, done): step by step, assuming no prior Python experience (Python 3.12+, `uv`, **git**, which the bandaid dependencies need).
+- **User guide** (`docs/user-guide.md`, done): copying a night with FileZilla, running origin2sl on the copy, outputs, log messages, what each error means. It must say plainly: **finish the FileZilla copy completely before starting origin2sl.** origin2sl doesn't detect a folder that is still arriving (a missing dark or flat is a D6 error; a cut-short light is skipped until the next run). It must also cover the conversion record: where it lives, copying it to a new laptop, and the cautious first run (`docs/conversion-record.md`).
 - **Architecture:** module map, data flow, the image-source layer, how origin2sl relates to bandaid and to the fork branch.
 - **Origin data notes:** file inventory, header and `info.json` keywords, firmware differences.
 - **Calibration design note** (from Phase 1 milestone 3).
 - **Developer workflow:** branches, PRs, running tests (including the FTP test server), how Mark reviews Phase 2 work.
 - **Phase 2 task list** with acceptance criteria.
 - **Start-here page** (`start_here.md`, done): what the project is, reading order, the three target operating systems.
-- **Troubleshooting, glossary** (astronomy and software terms), and the decision log above.
+- **Troubleshooting** (`docs/troubleshooting.md`, done), **glossary** (`docs/glossary.md`, done; astronomy and software terms), and the decision log above.
 - **`CLAUDE.md`** in the repo, so Claude Code sessions start with this context.
 - **Original description** as `docs/original-description.md` (done): the top-level description, with personal details removed (people's names other than Mark's, home-folder paths, gendered references to the observer) and a note at the top marking it as the original brief, superseded where this plan differs (USB → FTP, D8; site pick-list, D1/D2; bias file and `Light0001` numbering).
 - **Personal details out of the public repo:** refer to people by role (lead developer, Phase 2 developer, observer) in PLAN.md and the notes; no home-folder paths (`docs/ftp-test-server.md`); a made-up camera serial in `docs/conversion-record.md`'s example; nothing about the Phase 2 developer's home or equipment. Anything personal goes in material given to the Phase 2 developer directly, not in the repo.

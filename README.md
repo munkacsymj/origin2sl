@@ -25,6 +25,10 @@ AAVSO. Sending them automatically (upload mode) is planned for Phase 3.
 
 ## Use
 
+To install on Windows, follow [docs/install-windows.md](docs/install-windows.md). The
+[user guide](docs/user-guide.md) walks through converting a night, and
+[docs/troubleshooting.md](docs/troubleshooting.md) explains the messages.
+
 origin2sl is run from a terminal (on Windows, PowerShell). For now it is run from the
 repository folder after `uv sync` (see Development below), so each command starts
 with `uv run`:

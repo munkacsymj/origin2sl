@@ -2,9 +2,9 @@
 
 This page is the way into the origin2sl project. It says what the project is, how
 the pieces fit together, which documents to read and in what order, and which
-computers origin2sl is meant to run on. It assumes no knowledge of astronomy or
-of this project. Words in *italics* are explained in the
-[glossary](docs/glossary.md).
+computers origin2sl is meant to run on. It ends with a one-page introduction to git,
+the tool that keeps the project's history. It assumes no knowledge of astronomy or of
+this project. Words in *italics* are explained in the [glossary](docs/glossary.md).
 
 ## 1. What origin2sl is for
 
@@ -61,7 +61,7 @@ The work is split into three *phases* (details in [PLAN.md](PLAN.md)):
 
 | # | Document | What it is | When |
 |---|---|---|---|
-| 1 | This page | The overview | First |
+| 1 | This page | The overview, and git in one page (section 8) | First |
 | 2 | [docs/glossary.md](docs/glossary.md) | Every term the project uses, in plain words | Skim now; come back whenever a word is unfamiliar |
 | 3 | [README.md](README.md) | How to install and run origin2sl and its tests | Before installing |
 | 4 | [docs/cli.md](docs/cli.md) | Every command and option, what the program shows, what happens when a light fails | Before your first run |
@@ -121,8 +121,77 @@ These come up again and again. Each has a decision number in PLAN.md.
 
 - The code is on GitHub at <https://github.com/munkacsymj/origin2sl>. Changes are made
   on a *branch*, proposed as a *pull request*, tested automatically, and reviewed
-  and merged by Mark.
+  and merged by Mark. Section 8 explains what those words mean.
 - The tests run with `uv run pytest`. They are quick, need no telescope and no
   internet, and should pass before and after every change.
 - Claude Code can explain anything in the code or these notes: ask it to, as often as
   you like. If a word is missing from the glossary, ask for it to be added.
+
+## 8. git in one page
+
+**git** is a program that keeps the complete history of a project's files. Every
+saved change is kept, with who made it, when and why, so nothing is ever really lost
+and any change can be looked at or undone. **GitHub** is a website that keeps a copy
+of a git project online, so several people can work on it, and runs the automatic
+tests.
+
+### The words
+
+- **Repository (repo):** one project under git: its files plus their whole history.
+  origin2sl's lives on GitHub; your computer has a copy (a *clone*).
+- **Commit:** a saved snapshot of some changes, with a short message saying what
+  changed and why ("Add the FTP image source"). A project's history is a chain of
+  commits.
+- **Branch:** a separate line of commits, so work in progress doesn't disturb
+  anything else. **`main`** is the official branch. Nobody commits to `main`
+  directly; each piece of work gets its own branch, such as `ftp-source`.
+- **Push and pull:** *push* sends your new commits from your computer to GitHub;
+  *pull* brings other people's commits from GitHub to your computer.
+- **Pull request (PR):** a request on GitHub to merge a branch into `main`. GitHub
+  shows the changes, runs the tests (*CI*), and Mark reviews them. He may ask for
+  changes, which are made as more commits on the same branch.
+- **Merge:** adding a branch's commits to `main`, once the PR is approved and the
+  tests pass. After that, the branch is finished; new work starts a new branch.
+
+### One piece of work, start to finish
+
+```text
+main ──●──●──────────────────●── (after the merge)
+           \                /
+ftp-source  ●──●──●  → push → pull request → tests + review → merge
+```
+
+1. Bring your copy of `main` up to date (pull).
+2. Make a new branch for the piece of work.
+3. Change files, run the tests, and commit. Repeat as often as you like: small
+   commits are easier to review.
+4. Push the branch to GitHub and open a pull request.
+5. Mark reviews it. Fix anything he asks about with more commits and another push.
+6. Mark merges it. Go back to step 1 for the next piece of work.
+
+### The commands
+
+You rarely need to type these: Claude Code can run them for you, and will say what
+each one does. They are here so you recognize them.
+
+| Command | What it does |
+|---|---|
+| `git status` | Shows which branch you are on and which files have changed. Safe to run any time |
+| `git switch main` then `git pull` | Go to `main` and bring it up to date |
+| `git switch -c ftp-source` | Make a new branch called `ftp-source` and move to it |
+| `git add <file>` then `git commit -m "message"` | Save a snapshot of the changes, with a message |
+| `git push` | Send the branch's commits to GitHub |
+| `git log --oneline` | List recent commits, one per line |
+| `gh pr create` | Open a pull request (`gh` is GitHub's own command-line tool) |
+
+### Good habits
+
+- Run `git status` whenever you aren't sure where you are.
+- One branch per piece of work, and a new branch after each merge.
+- Run `uv run pytest` before every commit.
+- Write commit messages that say *why*, not just *what*.
+- Never commit passwords, personal details or the big image files. The repository
+  is public: anyone can read it.
+- If git says something you don't understand, stop and ask Claude Code or Mark
+  before trying commands. Almost every mistake can be undone, but some fixes are
+  easier before you try anything else.

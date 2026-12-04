@@ -1,7 +1,15 @@
 # The command-line program
 
-origin2sl is run from a terminal (D2). Code: `src/origin2sl/cli.py`. This note is
-the reference; the user guide (end of Phase 1) will walk a new user through it.
+origin2sl is a command-line program: you run it by typing commands in a terminal (on
+Windows, PowerShell). That was decision D2 in `PLAN.md`; a window-based program comes
+in Phase 2. This note lists every command and option, what the program shows, and
+what happens when something goes wrong. A step-by-step user guide is still to be
+written. Code: `src/origin2sl/cli.py`.
+
+The commands below start with `origin2sl`. When running from the repository folder,
+as for now, put `uv run` in front: `uv run origin2sl paths`. Words such as *light*,
+*session folder* and *conversion record* are explained in the
+[glossary](glossary.md).
 
 ## 1. First time: the settings file
 
@@ -9,9 +17,9 @@ the reference; the user guide (end of Phase 1) will walk a new user through it.
 origin2sl init-config --observer XYZ
 ```
 
-writes a commented settings file at the usual place, with the AAVSO observer code
-filled in. It never overwrites an existing file. Edit it to set the site's elevation
-(`docs/metadata.md` section 3). `--config FILE` writes it somewhere else.
+writes a settings file, with explanations in it, at the usual place, with your AAVSO
+observer code (here `XYZ`) filled in. It never overwrites an existing file. Edit it to set the site's elevation
+([metadata.md](metadata.md) section 3). `--config FILE` writes it somewhere else.
 
 ```bash
 origin2sl paths
@@ -28,20 +36,26 @@ origin2sl convert ORIGIN_ROOT -o OUTPUT
 
 converts every light under `ORIGIN_ROOT` that hasn't been converted before, and
 writes one `.star` file per light under `OUTPUT`, in the same folder structure.
-`ORIGIN_ROOT` is a copy of the Origin's images, such as a FileZilla copy: **finish
-the copy before running.**
+`ORIGIN_ROOT` (the *image root*) is the folder holding a copy of the Origin's
+session folders, such as a FileZilla copy: **finish the copy before running.** For
+example, on Windows:
+
+```bash
+origin2sl convert C:\Users\you\Origin -o C:\Users\you\stars
+```
 
 | Option | What it does |
 |---|---|
-| `--since YYYY-MM-DD` | Convert only sessions that started on or after this date. Without it, a first run (empty conversion record) converts only the last 3 days (`docs/conversion-record.md` section 4). |
-| `--dry-run` | List the lights that would be converted. Nothing is calibrated, photometered, written or recorded; no conversion record or log file is created. |
+| `--since YYYY-MM-DD` | Convert only sessions that started on or after this date. Without it, a first run (empty conversion record) converts only the last 3 days ([conversion-record.md](conversion-record.md) section 4). |
+| `--dry-run` | List the lights that would be converted. Nothing is calibrated, measured, written or recorded; no conversion record or log file is created. |
 | `--config FILE` | Use this settings file instead of the usual one. |
-| `--record FILE` | Use this conversion record. Otherwise the settings' `record`, then `ORIGIN2SL_RECORD`, then the default place. |
+| `--record FILE` | Use this conversion record. Otherwise the settings file's `record`, then the `ORIGIN2SL_RECORD` environment variable, then the default place. |
 | `--log-file FILE` | Append the log here instead of `OUTPUT/origin2sl.log`. |
 | `-v`, `--verbose` | Show every log message on screen, bandaid's included. |
 
-The run needs a network connection: bandaid downloads the Gaia star catalog for each
-session folder's field, and, the first time on a computer, its centroiding model.
+The run needs a network connection: bandaid downloads the part of the Gaia star
+catalog that covers each session folder's patch of sky, and, the first time on a
+computer, the small model it uses to find star centers.
 
 ### What it shows
 
@@ -53,19 +67,24 @@ Converted 358 lights.
 2 lights were unusable (too few stars, no plate solution, ...); they won't be tried again:
   V426_Ophiuchi_2026-08-29_22-36-53/Light0119.fits: TooFewStarsError: ...
   V426_Ophiuchi_2026-08-29_22-36-53/Light0120.fits: WCSSolveError: ...
-The .star files are under /home/me/stars.
-Log: /home/me/stars/origin2sl.log
+The .star files are under C:\Users\you\stars.
+Log: C:\Users\you\stars\origin2sl.log
 ```
 
-The log file gets everything, with times, and each run is appended to it.
+The log file gets everything, with times, and each run is added to the end of it.
+`TooFewStarsError` and the like are bandaid's names for why a light failed.
+A *plate solution* is bandaid working out which part of the sky the light shows.
 
 ### Exit status
+
+When a program finishes it returns a number, its exit status, which scripts can
+check:
 
 - `0`: every light was converted, found unusable, or done before. Lights that look
   unfinished (still being copied) don't count as failures: they are tried again next
   run.
 - `1`: a light couldn't be converted, a session folder couldn't be used (a missing
-  dark or flat, D6), or the settings are wrong. The summary says which.
+  dark or flat: decision D6), or the settings are wrong. The summary says which.
 - `2`: a mistake on the command line, such as a bad `--since` date.
 
 ### What happens to a light that fails
@@ -76,11 +95,12 @@ summary, but doesn't make the exit status 1.
 
 A light that failed for a reason that may go away (no network, a settings mistake, a
 header bandaid doesn't understand) is **not** recorded, so the next run tries it
-again. `docs/conversion-record.md` section 1 lists which is which.
+again. [conversion-record.md](conversion-record.md) section 1 lists which is which.
 
-A light converted into a `.star` file is never converted again (D11).
+A light converted into a `.star` file is never converted again, even if the `.star`
+file is deleted (decision D11: this stops duplicate starlists reaching the AAVSO).
 
-If bandaid can't prepare a folder (it measures the folder's star size on its first
-good light), it tries the folder's next light, up to 5; after that the rest of the
-folder waits for the next run. If the Gaia catalog can't be downloaded, the rest of
+Before measuring a folder's lights, bandaid prepares the folder: it measures how big
+the stars look (the *FWHM*) on the folder's first good light. If that fails, it tries the folder's next light, up
+to 5; after that the rest of the folder waits for the next run. If the Gaia catalog can't be downloaded, the rest of
 the folder waits at once.

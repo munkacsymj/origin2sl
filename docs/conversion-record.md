@@ -1,12 +1,19 @@
 # Conversion record design note
 
-Status: implemented in milestone 5 (`src/origin2sl/record.py`, `src/origin2sl/runner.py`).
-Decision D11 in the project plan.
+The conversion record is origin2sl's memory of every light it has converted. This
+note explains why it exists, how it identifies a light, where the file lives, and
+what happens on a first run or a new laptop. Decision D11 in `PLAN.md` sets its
+rules.
+
+Status: in use since Phase 1 milestone 5. Code: `src/origin2sl/record.py` and
+`src/origin2sl/runner.py`. Terms such as *light*, *session folder* and *SQLite* are in
+the [glossary](glossary.md).
 
 ## 1. What it is for
 
 The conversion record stops origin2sl from making the same starlist twice. The AAVSO
-pipeline already rejects duplicate starlists, so a duplicate does no harm to the
+starlist pipeline (the AAVSO's system that receives starlists) already rejects
+duplicate starlists, so a duplicate does no harm to the
 data. It does waste the observer's time: converting a frame takes a fraction of a
 second of calibration plus the photometry, and a full night is hundreds of frames.
 Observers are expected to delete `.star` files once they are uploaded, so the
@@ -30,13 +37,15 @@ an explicit option. There is none yet.
 
 ### Lights that can't be converted
 
-Some lights can't give a starlist at all: cloud, wind or a slew leaves too few
-stars, no star image to measure, or no plate solution. Trying them on every run
+Some lights can't give a starlist at all: cloud, wind or the telescope moving
+(slewing) leaves too few stars, no star image to measure, or no plate solution
+(bandaid can't work out which part of the sky the light shows). Trying them on every run
 would only repeat the same photometry for the same answer, so they are recorded too,
 with outcome `unusable` and bandaid's reason, and are not tried again. A cloudy run
 of frames is not a failure: the run's exit status stays 0.
 
-Only failures that belong to the light itself count. bandaid's `TooFewStarsError`,
+Only failures that belong to the light itself count. These are bandaid's error
+names: `TooFewStarsError`,
 `PSFFitError`, `WCSSolveError` (and its scale and pointing variants),
 `NoUsableStarsError`, `CentroidPlaneError` and `DegenerateBayerChannelError` make a
 light unusable, as does the folder's photometry preparation failing on that light
@@ -61,7 +70,7 @@ Origin678C-0123456789abcdef0/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits
 
 - **Session folder name.** The Origin names each folder after the target and the
   session's start time, to the second, so names don't repeat on one telescope.
-- **Camera ID.** The `CAMERA` header keyword (model plus serial number). It keeps two
+- **Camera ID.** The `CAMERA` header keyword (camera model plus serial number). It keeps two
   telescopes apart, even if both start the same target in the same second, and even
   if both share one laptop and one record. It is read from the first light's header
   (the first few kB of the file), once per folder per run. Old firmware (1.0.4194)
@@ -77,19 +86,16 @@ The record also keeps, for tracing only: the light's path, size and modification
 time; the path, size, modification time and SHA-256 checksum of the dark, flat and
 bias used; the `.star` file written (full path; empty for an unusable light); the
 outcome (`converted` or `unusable`) and, for an unusable light, the reason; the time
-of conversion; and the origin2sl version.
-
-Record format 2 added the outcome and reason. A format 1 record (before unusable
-lights were recorded) is upgraded in place when it is first opened, every row
-becoming `converted`.
+of conversion; and the origin2sl version. A checksum is a number computed from a
+file's contents, so it shows whether a calibration file changed.
 
 ## 3. Where it lives, and how the observer chooses
 
 One SQLite file per user. In order of precedence:
 
 1. A location the observer gives: the `--record` command-line option, or the `record`
-   setting in the settings file (`docs/metadata.md` section 3; in Phase 2, a field in
-   the GUI's settings).
+   setting in the settings file ([metadata.md](metadata.md) section 3; in Phase 2, a
+   field in the window-based program's settings).
 2. The `ORIGIN2SL_RECORD` environment variable (for testing and unusual setups).
 3. The default:
    - Windows: `%LOCALAPPDATA%\origin2sl\conversion-record.sqlite`
@@ -144,8 +150,9 @@ At about 30 MB a year, there is no hurry.
 
 ## 6. Upload mode (future)
 
-Upload mode (D7) will need the record to tell "converted" from "uploaded". Planned
-additions, as new columns:
+Upload mode (D7: origin2sl sending starlists to the AAVSO itself, planned for
+Phase 3) will need the record to tell "converted" from "uploaded". `PLAN.md` Phase 3b
+item 5 has the current plan. The additions sketched here, as new columns:
 
 - the upload time and the pipeline's starlist ID, once the server accepts it;
 - so that a frame converted but not yet uploaded is uploaded on the next run, not
@@ -158,3 +165,9 @@ additions, as new columns:
 Covered by the camera ID in the key (section 2). The observer can use one record for
 both telescopes, and one output tree or two. The record doesn't need to know which
 telescope is which.
+
+## 8. History
+
+Record format 2 added the outcome and reason. A format 1 record (from before unusable
+lights were recorded) is upgraded in place when it is first opened, every row
+becoming `converted`.

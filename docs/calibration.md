@@ -1,11 +1,39 @@
 # Calibration design note
 
-Status: draft for review, 2026-11-30 · Phase 1 milestone 3
+Status: written 2026-11-30 (Phase 1 milestone 3), and implemented in
+`src/origin2sl/calibration.py` (milestone 4). The decisions in section 8 were all
+adopted.
 
-This note describes how origin2sl calibrates a Celestron Origin light frame before
-bandaid measures it. It records the formula, the reasons for each step, what the
-sample data shows, and the known limitations. The calibration module (milestone 4)
-implements what this note settles.
+## In brief
+
+A raw picture from the camera isn't a clean record of the sky. Every pixel sits on a
+constant offset (the *pedestal*). Some pixels make signal of their own from heat
+(*hot pixels*). The optics make the corners darker than the middle, and dust casts
+faint shadows. Calibration removes those effects so that what is left is light from
+the sky, which bandaid can then measure.
+
+The Origin saves three calibration pictures in each session folder:
+
+- a **bias**, with no exposure at all, which measures the pedestal;
+- a **dark**, taken with no light reaching the sensor, which measures the heat signal
+  and the hot pixels;
+- a **flat**, of an evenly lit surface, which measures how sensitivity changes across
+  the picture.
+
+origin2sl subtracts the dark from each light and divides by the flat. The details in
+this note come from what the sample data showed:
+
+- the dark can be taken at a different ISO (amplification setting) from the lights,
+  as in the sample, so it has to be scaled first (section 3.1);
+- the flat still contains the pedestal, which has to be removed, and each color is
+  normalized separately (section 3.2);
+- saturated and untrustworthy pixels have to be found and marked (sections 3.5 and
+  3.6).
+
+**What to read.** Sections 1, 3 and 4 describe what origin2sl does. Section 2 is the
+evidence: the measurements on real data behind each choice, including older Origin
+firmware and another telescope (the Dwarf Mini). Sections 5 to 9 are records and
+loose ends. Words in *italics*, and many more, are in the [glossary](glossary.md).
 
 Symbols used below:
 
@@ -20,7 +48,8 @@ Symbols used below:
 
 ## 1. What is in a session folder
 
-Each session folder holds its own calibration files (D10). The sample has:
+Each session folder holds its own calibration files, and each folder's lights are
+calibrated with that folder's own files (decision D10). The sample has:
 
 | File | `IMAGETYP` | `ISOSPEED` | `EXPTIME` | `NSTACK` | Median |
 |------|-----------|-----------|-----------|----------|--------|
@@ -285,7 +314,8 @@ D_L = B + (D − B) · (iso_L / iso_D) · (t_L / t_D)
 ISO and exposure, and put back on the pedestal. When the ISO and exposure match, the
 factor is 1 and `D_L = D`.
 
-This replaces part of D3. The quiet warning stays, but origin2sl corrects for the
+This replaces part of decision D3, which said to calibrate anyway and log a warning
+when the dark's ISO differs from the lights'. The quiet warning (one log line) stays, but origin2sl corrects for the
 mismatch instead of only reporting it. The warning text changes from "ISO doesn't
 match" to "dark scaled from ISO 500 to ISO 100". Scaling by exposure time is standard
 practice and is included for completeness. All the sample frames use 10 s, so the
@@ -513,7 +543,7 @@ Per folder, before any light is calibrated:
   in the 2024 dark; none in the 2026 dark), treat it as `D − B` (3.4) and log which
   kind it was.
 - `ISOSPEED` of the dark and bias differs from the lights: dark scaled, quiet warning
-  (D3).
+  (one log line, D3).
 - `ISOSPEED` of the flat differs from the lights: quiet warning. A flat's shape
   doesn't depend on ISO, so no correction is needed.
 - `CCD-TEMP` of the dark differs from the lights by more than 5 °C: quiet warning.
@@ -521,13 +551,15 @@ Per folder, before any light is calibrated:
   after ISO. (The sample differs by 1.4 °C.)
 
 Each master is loaded once per folder. A master is reused in another folder only if
-its checksum matches (D10).
+its checksum matches, so each folder really is calibrated with its own files (D10).
 
 ## 5. What gets recorded
 
-For each frame, the conversion record stores: the dark, bias and flat file names and
-checksums; the dark scale factor; `S_cal`; and the warnings raised. That's enough to
-trace a result and to redo it if a calibration file changes.
+For each light, the conversion record stores the dark, flat and bias used (path,
+size, modification time and checksum), so a result can be traced to its calibration
+files ([conversion-record.md](conversion-record.md) section 2). The dark scale factor,
+`S_cal` and the warnings go to the log, not the record. A light is not redone when a
+calibration file changes (decision D11).
 
 ## 6. Known limitations
 
@@ -539,7 +571,7 @@ trace a result and to redo it if a calibration file changes.
 - **The bias's fixed pattern is taken at the wrong ISO for the flat.** The ISO 500
   pattern is about five times stronger than the ISO 100 pattern, so the flat is
   over-corrected by about 0.3% on about 0.07% of its pixels. Calibration frames at the
-  lights' ISO (Mark's procedure, D3) remove this.
+  lights' ISO remove this; Mark is working on a procedure for making them (D3).
 - **Dark scaling assumes dark signal is proportional to ISO and exposure.** Measured
   only for ISO 500 → 100 at equal exposure. Amplifier glow, if any, may not scale this
   way.
@@ -583,18 +615,19 @@ Plus one check on real data: on the sample, the calibrated frame has no hot-pixe
 holes (no pixels far below the sky), and the sky is flat to within a few percent
 across the frame in each channel.
 
-## 8. Decisions needed
+## 8. Decisions
 
-1. **Scale the dark by ISO (3.1)** instead of only warning. Recommended: yes; the
-   sample shows unscaled subtraction is badly wrong.
+All four were adopted, and `src/origin2sl/calibration.py` follows them.
+
+1. **Scale the dark by ISO (3.1)** instead of only warning: the sample shows
+   unscaled subtraction is badly wrong.
 2. **Per-channel flat normalization (3.2)** instead of image2sl's global median.
-   Recommended: yes.
 3. **Saturation detected in raw, reported as one number (3.5)**, with per-color
-   ceilings, `"auto"` detection, `linear_fraction`, `grow_radius` and `frame_kind` in
-   the profile. Needs a per-frame `largest_usable_adu_value` in bandaid.
-   Recommended: yes; it replaces milestone 2b's per-color item. Also to decide:
-   whether the step 1 parameters go in the bandaid profile or in origin2sl.
-4. **Bad pixels set to the saturation ceiling (3.6)** for now, revisited once
+   ceilings, `"auto"` detection, `linear_fraction` and `grow_radius`. The
+   parameters live in origin2sl (`SaturationSettings` in `calibration.py`), not in
+   the bandaid profile. `frame_kind` isn't implemented: every data set so far is
+   `raw`. The per-frame `largest_usable_adu_value` needed no bandaid change.
+4. **Bad pixels set to the saturation ceiling (3.6)** for now, to be revisited once
    bandaid's NaN handling is checked.
 
 ## 9. Still to check

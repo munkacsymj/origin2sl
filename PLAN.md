@@ -1,6 +1,9 @@
 # origin2sl — Project Plan
 
-Status: draft, agreed 2026-11-30 · Owner: Mark
+Status: agreed 2026-11-30, last updated 2026-12-04 · Owner: Mark
+
+This is the project's plan and decision log. Terms are explained in
+`docs/glossary.md`; `start_here.md` gives the overview.
 
 `origin2sl` converts Celestron Origin raw frames (`Light*.fits`) into AAVSO `.star`
 starlist files: dark/flat calibration (from image2sl) followed by photometry and
@@ -31,7 +34,7 @@ finishes the next time it is started.
 |---|----------|------|
 | D1 | Site position comes from the Origin's GPS (`LATITUDE`/`LONGITUD` header keywords). Elevation is fixed at **1.0 m** for now (the header reports `ALTITUDE=0`). The AAVSO sites pick-list waits for upload mode. | 2026-11-30 |
 | D2 | Phase 1 delivers a **command-line program**. A thin GUI (site pick-list, progress, messages) is Phase 2 work. | 2026-11-30 |
-| D3 | If the dark's ISO differs from the lights' ISO, calibrate anyway and log a **quiet warning** (one log line per directory, not an interactive prompt). Mark is working on a procedure to make calibration frames at the right ISO. | 2026-11-30 |
+| D3 | If the dark's ISO differs from the lights' ISO, calibrate anyway and log a **quiet warning** (one log line per directory, not an interactive prompt). Mark is working on a procedure to make calibration frames at the right ISO. *Revised:* the dark is now also scaled to the lights' ISO (`docs/calibration.md` 3.1); the warning stays. | 2026-11-30 |
 | D4 | Work from **our own bandaid branch** (`origin-support` on munkacsymj/bandaid). Submit PRs to `mwcraig/bandaid`, but don't block on them; origin2sl pins to a fork commit until they merge. | 2026-11-30 |
 | D5 | Don't wait for Phase 2 (a telescope and its FTP server). Phase 1 reads images through an **image-source layer** whose first source is a plain local folder. | 2026-11-30 |
 | D6 | A directory without exactly one `dark*.fits` and one `flat.fits` is a **loud, fatal error** (from the description). | 2026-11-30 |
@@ -65,14 +68,10 @@ Milestones, roughly in order:
    - GitHub Actions CI on Ubuntu and Windows for every PR, macOS weekly (PR #3); `main` protected (owner approval and passing CI required).
 2. **bandaid fork and branch** — started.
    - (a) `Origin` instrument profile — first draft on `origin-support`; origin2sl pins to it (PR #2, merged).
-   - (b) per-frame `largest_usable_adu_value`, so origin2sl can pass the calibrated saturation ceiling. **Not needed as a fork change** (milestone 8): `process_frame`'s per-frame user metadata carries it. Saturation is detected in the raw frame with per-color ceilings (or `"auto"` pile-up detection), `linear_fraction`, `grow_radius` and `frame_kind`; see `docs/calibration.md` 3.5. Firmware 1.0.4194 and 1.4.6084 saturate differently.
+   - (b) per-frame `largest_usable_adu_value`, so origin2sl can pass the calibrated saturation ceiling. **Not needed as a fork change** (milestone 8): `process_frame`'s per-frame user metadata carries it. Saturation is detected in the raw frame with per-color ceilings (or `"auto"` pile-up detection), `linear_fraction` and `grow_radius`; see `docs/calibration.md` 3.5. Firmware 1.0.4194 and 1.4.6084 saturate differently.
    - (c) local time — probably already covered by upstream's `obs_time_zone`; origin2sl passes `TIMEZONE` as `time_zone`.
    - (d) if needed, a per-frame in-memory input to `process_batch`, so calibrated frames don't have to be written to disk.
-3. **Calibration design note** — in `docs/calibration.md` (PRs #4, #6, #7); section 8 decisions still formally "Recommended", and the module follows them.
-   - Starting point: `cal = (light − dark) / normalize(flat − pedestal)`, using the dark/bias as the pedestal estimate.
-   - Includes the per-color `flat_scaled_saturation` from image2sl, applied after the pedestal fix.
-   - Includes the ISO-mismatch warning from D3.
-   - Record the formula and its known limitations.
+3. **Calibration design note** — done (PRs #4, #6, #7), `docs/calibration.md`. Calibrated light = (light − dark scaled to the light's ISO and exposure) ÷ (flat − bias, normalized per Bayer channel). Saturation is detected in the raw frame and reported as one ceiling per frame, replacing image2sl's flat-scaled saturation. The ISO mismatch of D3 is corrected, not only warned about. Known limitations are recorded. All of its section 8 decisions were adopted.
 4. **Calibration module** — done (PR #7). `src/origin2sl/calibration.py` works on in-memory arrays, with 47 unit tests on synthetic frames. Very hot dark pixels (above 15% of the dark's headroom) are bad pixels. Checked on the real frame Light0001 from the 20-43-40 folder.
 5. **Image-source layer and folder handling** — done (PR #8) (`sources.py`, `folders.py`, `record.py`, `runner.py`). Photometry is a plug-in frame processor, wired to bandaid in milestones 7–8. A D6 folder error skips that folder and fails the run at the end, rather than stopping it. Conversion record per D11 (`docs/conversion-record.md`). Sample tree: 360 lights in 61–94 s; later runs 0.0 s.
    - An image source lists session folders and their files, and opens a file for reading. Everything else in origin2sl works through it, so the rest of the code doesn't care whether files are local or on the Origin.
@@ -85,9 +84,9 @@ Milestones, roughly in order:
    - Resume after an interruption. Each `.star` file is written to a temp name and then renamed, so a partial file is never left behind.
    - Output tree mirrors the Origin's structure.
    - Tests include a tree whose folders have different calibration files.
-6. **FTP test harness** — done (PR #9) (`origin2sl.devtools.ftp_server`, fixtures `ftp_server` / `make_ftp_server`, `docs/ftp-test-server.md`). Read-only, anonymous, 127.0.0.1; records every command for the D9 check; throttling and mid-download faults for Phase 2 robustness tests. Original scope: a local FTP server (`pyftpdlib`) that serves a test tree, as a pytest fixture, and can serve the sample tree for manual runs. This lets the FTP source be built and tested without a telescope. Building the FTP source itself is Phase 2 work (below), unless Phase 1 has time to spare.
-7. **Metadata assembly** — done (PR #10) (`config.py`, `metadata.py`, `docs/metadata.md`). Settings file `config.toml` (observer, elevation_m, fallback time_zone / latitude / longitude, record). Time zone per frame from header `TIMEZONE`. bandaid's completeness check passes on the sample. Per-frame `largest_usable_adu_value` can probably go through `process_frame`'s per-frame user metadata, which may make milestone 2b's fork change unnecessary; to confirm in milestone 8. Original scope: merge the FITS header, `info.json` and a user config. The config holds the observer code, the elevation override (default 1.0 m) and the timezone override.
-8. **Command-line program** — written on branch `cli-convert` (`cli.py`, `photometry.py`, `docs/cli.md`). `origin2sl convert ORIGIN_ROOT -o OUTPUT` with `--since`, `--dry-run`, `--config`, `--record`, `--log-file`, `-v`; also `init-config` and `paths`. bandaid runs in memory through `prepare_batch` (once per folder) and `process_frame`; the per-frame `largest_usable_adu_value` goes in as user metadata, so **milestone 2b needs no fork change**. Lights photometry finds unusable (too few stars, no plate solution) are recorded with outcome `unusable` and never retried (record format 2, upgraded in place from 1); other failures (network, settings, metadata) are not recorded and are retried next run. Original scope: e.g. `origin2sl convert <origin-root> -o <output-root>`, with `--dry-run` and a log file.
+6. **FTP test harness** — done (PR #9) (`origin2sl.devtools.ftp_server`, fixtures `ftp_server` / `make_ftp_server`, `docs/ftp-test-server.md`). Read-only, anonymous, 127.0.0.1; records every command for the D9 check; throttling and mid-download faults for Phase 2 robustness tests. It lets the FTP source be built and tested without a telescope. Building the FTP source itself is Phase 2 work (below), unless Phase 1 has time to spare.
+7. **Metadata assembly** — done (PR #10) (`config.py`, `metadata.py`, `docs/metadata.md`). Settings file `config.toml` (observer, elevation_m, fallback time_zone / latitude / longitude, record). Time zone per frame from header `TIMEZONE`. bandaid's completeness check passes on the sample. Values are merged from the FITS header, `info.json` and the settings file.
+8. **Command-line program** — done (PR #11) (`cli.py`, `photometry.py`, `docs/cli.md`). `origin2sl convert ORIGIN_ROOT -o OUTPUT` with `--since`, `--dry-run`, `--config`, `--record`, `--log-file`, `-v`; also `init-config` and `paths`. bandaid runs in memory through `prepare_batch` (once per folder) and `process_frame`; the per-frame `largest_usable_adu_value` goes in as user metadata, so **milestone 2b needs no fork change**. Lights photometry finds unusable (too few stars, no plate solution) are recorded with outcome `unusable` and never retried (record format 2, upgraded in place from 1); other failures (network, settings, metadata) are not recorded and are retried next run.
 9. **Validation**
    - Small synthetic test files in CI.
    - A full-run test on the sample tree, opt-in through an environment variable.
@@ -136,9 +135,11 @@ Milestones, roughly in order:
 
 ## Phase 3 — direct link to the Starlist Pipeline (upload mode)
 
+*Background only for Phase 2: Phase 3 is later work, much of it in the pipeline's own code.*
+
 origin2sl pushes `.star` files straight to the AAVSO Starlist Pipeline over HTTPS, with no browser, and reads the observer's registered sites (elevation, time zone). Today starlists reach the pipeline only by the observer uploading them in the browser webapp ("pull").
 
-Sources: the design talk in the session "Pipeline starlist push utility" (2026-11-29/30, in the `django-stwg` repo), and the utility developer's design note `Starlist Push Utility Connecting to the Pipeline.md` (not in the repo; also a claude.ai doc). Endpoint paths and field names in that note are placeholders until 3a publishes the OpenAPI spec.
+Sources: a design discussion about a pipeline starlist push utility (2026-11-29/30, held while working in the pipeline's `django-stwg` repository), and the utility developer's design note `Starlist Push Utility Connecting to the Pipeline.md` (not in the repo; also a claude.ai doc). Endpoint paths and field names in that note are placeholders until 3a publishes the OpenAPI spec.
 
 **Architecture (agreed in that session):** a JSON web API at `/api/v1/` inside the pipeline's existing Django app, served by the existing web container behind the same nginx and TLS. **No new daemon**, no new compose service, and the database and RabbitMQ stay unreachable from the internet. The pipeline workers don't change.
 

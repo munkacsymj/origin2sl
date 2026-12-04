@@ -8,7 +8,7 @@ disk.
 
 A light is known by its **frame key**: the camera's ID, its session folder's
 name and its file name, such as
-``Origin678C-f27cc84275dc341b5/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits``.
+``Origin678C-0123456789abcdef0/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits``.
 The Origin names each session folder after the target and the start time, and
 the camera ID (the ``CAMERA`` header keyword) keeps two telescopes apart even if
 both start the same target in the same second. The key doesn't depend on where

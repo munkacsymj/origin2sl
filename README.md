@@ -16,6 +16,18 @@ makes sure no frame is ever converted twice (see `docs/conversion-record.md`).
 **Status:** early development. Only save-only mode (no upload to AAVSO) is planned
 for the first release.
 
+## Use
+
+```bash
+origin2sl init-config --observer XYZ   # once: write the settings file
+origin2sl convert <copy-of-origin-images> -o <star-folder>
+origin2sl paths                         # where the settings and record are
+```
+
+Copy the night's images off the Origin (for example with FileZilla) and let the copy
+finish before running `convert`. It needs a network connection (bandaid downloads Gaia
+star catalogs). See `docs/cli.md` for the options, such as `--since` and `--dry-run`.
+
 ## Development
 
 origin2sl uses [uv](https://docs.astral.sh/uv/) and needs Python 3.12 or newer.

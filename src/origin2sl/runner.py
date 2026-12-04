@@ -2,10 +2,10 @@
 
 `convert_tree` finds the session folders in an image source, and for each one:
 
-1. skips every light the conversion record says was ever converted. A light
-   is never converted twice, even if its ``.star`` file was deleted (after
-   upload) or its folder's calibration files changed: the record exists to
-   stop duplicate uploads to the AAVSO;
+1. skips every light the conversion record says was ever converted, or found
+   unusable (too few stars, say). A light is never converted twice, even if
+   its ``.star`` file was deleted (after upload) or its folder's calibration
+   files changed: the record exists to stop duplicate uploads to the AAVSO;
 2. checks the folder's calibration frames against its lights (section 4 of
    ``docs/calibration.md``) and builds its masters, reusing the previous
    folder's masters when the files have the same checksums;
@@ -21,11 +21,18 @@ frame still on the telescope would only make starlists the AAVSO pipeline
 rejects as duplicates.
 
 A problem with one folder or one frame is reported and the run goes on with
-the rest. A light that is cut short (still being copied) is skipped without
+the rest. A light the frame processor finds unusable (`FrameUnusableError`) is
+recorded as such and not tried again; one that failed for another reason is
+tried again next run. A light that is cut short (still being copied) is skipped without
 being recorded, so the next run picks it up.
 
-Photometry is not done here: the frame processor does it. That keeps this
-module testable without bandaid or a network connection.
+Photometry is not done here: the frame processor does it
+(`origin2sl.photometry.BandaidProcessor` in real runs). That keeps this module
+testable without bandaid or a network connection.
+
+A dry run (``dry_run=True``) does steps 1 and the first-run check only: it
+lists the lights that would be converted, and reads, writes and records
+nothing else.
 """
 
 from __future__ import annotations
@@ -58,7 +65,10 @@ from origin2sl.folders import (
     fits_is_complete,
     read_header_cards,
 )
+from origin2sl.metadata import MetadataError, SessionInfo
 from origin2sl.record import (
+    CONVERTED,
+    UNUSABLE,
     CalibrationSet,
     ConversionRecord,
     frame_key,
@@ -79,6 +89,25 @@ FIRST_RUN_DAYS = 3
 #: a few 2880-byte blocks.
 HEADER_READ = 2880 * 10
 PARTIAL_SUFFIX = ".partial"
+
+#: The session file the Origin writes in each folder (time zone, GPS).
+INFO_NAME = "info.json"
+
+
+class FrameSkippedError(Exception):
+    """A frame processor couldn't convert a frame, for a known reason.
+
+    For example too few stars, or no plate solution. The run logs the reason
+    without a traceback and goes on; the frame is tried again next run.
+    """
+
+
+class FrameUnusableError(FrameSkippedError):
+    """The light itself can't give a starlist, such as too few stars (clouds).
+
+    The run records it in the conversion record as unusable, so it is not
+    tried again.
+    """
 
 
 @dataclass(frozen=True)
@@ -121,12 +150,15 @@ class FrameJob:
         The light's FITS header.
     frame : CalibratedFrame
         The calibrated pixels and saturation ceiling.
+    session : SessionInfo
+        What the folder's ``info.json`` says; empty if it has none.
     """
 
     folder: SessionFolder
     light: FileInfo
     header: fits.Header
     frame: CalibratedFrame
+    session: SessionInfo = field(default_factory=SessionInfo)
 
 
 #: Turns a calibrated light into the text of its ``.star`` file.
@@ -141,8 +173,15 @@ class RunReport:
     ----------
     converted : list of PurePosixPath
         Lights converted in this run.
+    would_convert : list of PurePosixPath
+        In a dry run, the lights that would be converted.
     skipped : int
         Lights converted in an earlier run (never converted again).
+    unusable : list of tuple of (PurePosixPath, str)
+        Lights found unusable in this run, with the reason; recorded, so not
+        tried again.
+    skipped_unusable : int
+        Lights found unusable in an earlier run.
     too_old : list of PurePosixPath
         Session folders older than the `since` date, left alone.
     since : datetime.date or None
@@ -158,7 +197,10 @@ class RunReport:
     """
 
     converted: list[PurePosixPath] = field(default_factory=list)
+    would_convert: list[PurePosixPath] = field(default_factory=list)
     skipped: int = 0
+    unusable: list[tuple[PurePosixPath, str]] = field(default_factory=list)
+    skipped_unusable: int = 0
     too_old: list[PurePosixPath] = field(default_factory=list)
     since: date | None = None
     incomplete: list[PurePosixPath] = field(default_factory=list)
@@ -296,6 +338,14 @@ def _camera_id(source: ImageSource, folder: SessionFolder) -> str | None:
     raise _NotReadyError
 
 
+def _session_info(source: ImageSource, folder: SessionFolder) -> SessionInfo:
+    """Read the folder's ``info.json``; empty if it is missing."""
+    try:
+        return SessionInfo.from_json(source.read_bytes(folder.path / INFO_NAME))
+    except (FileNotFoundError, NotADirectoryError):
+        return SessionInfo()
+
+
 def _convert_folder(
     source: ImageSource,
     folder: SessionFolder,
@@ -305,6 +355,8 @@ def _convert_folder(
     profile: CalibrationProfile,
     cache: _MastersCache,
     report: RunReport,
+    *,
+    dry_run: bool = False,
 ) -> None:
     try:
         camera = _camera_id(source, folder)
@@ -321,9 +373,12 @@ def _convert_folder(
         row = record.lookup(frame_key(camera, folder.name, light.name))
         if row is None:
             todo.append(light)
-        elif not same_calibration(row, current):
-            changed += 1
-    report.skipped += len(folder.lights) - len(todo)
+        elif row["outcome"] == UNUSABLE:
+            report.skipped_unusable += 1
+        else:
+            report.skipped += 1
+            if not same_calibration(row, current):
+                changed += 1
     if changed:
         message = (
             f"{folder.path}: {changed} lights were converted with other "
@@ -332,17 +387,21 @@ def _convert_folder(
         logger.warning(message)
         report.warnings.append(message)
     if not todo:
-        logger.info(
-            "%s: all %d lights converted before", folder.path, len(folder.lights)
-        )
+        logger.info("%s: all %d lights done before", folder.path, len(folder.lights))
+        return
+
+    if dry_run:
+        logger.info("%s: %d lights would be converted", folder.path, len(todo))
+        report.would_convert.extend(light.path for light in todo)
         return
 
     logger.info("%s: %d lights to convert", folder.path, len(todo))
     loaded = cache.load(source, folder, profile)
+    session = _session_info(source, folder)
     seen: set[str] = set()
     headers_checked = False
 
-    for light in todo:
+    for number, light in enumerate(todo, start=1):
         try:
             data = source.read_bytes(light.path)
         except FileNotFoundError:
@@ -384,7 +443,24 @@ def _convert_folder(
             _warn_once(report, seen, folder, text)
 
         try:
-            text = processor(FrameJob(folder, light, header, frame))
+            text = processor(FrameJob(folder, light, header, frame, session))
+        except FrameUnusableError as error:
+            logger.warning("%s: unusable, not tried again: %s", light.path, error)
+            record.mark_done(
+                frame_key(camera, folder.name, light.name),
+                camera,
+                light,
+                loaded.calibration,
+                "",
+                outcome=UNUSABLE,
+                reason=str(error),
+            )
+            report.unusable.append((light.path, str(error)))
+            continue
+        except (FrameSkippedError, MetadataError) as error:
+            logger.warning("%s: not converted: %s", light.path, error)
+            report.failed.append((light.path, str(error)))
+            continue
         except Exception as error:  # one bad frame mustn't stop the run
             logger.exception("%s: photometry failed", light.path)
             report.failed.append((light.path, f"{type(error).__name__}: {error}"))
@@ -399,8 +475,10 @@ def _convert_folder(
             light,
             loaded.calibration,
             str(destination),
+            outcome=CONVERTED,
         )
         report.converted.append(light.path)
+        logger.info("%s: converted (%d of %d)", light.path, number, len(todo))
 
 
 def convert_tree(
@@ -412,6 +490,7 @@ def convert_tree(
     record: ConversionRecord | None = None,
     since: date | None = None,
     today: date | None = None,
+    dry_run: bool = False,
 ) -> RunReport:
     """Convert every light under `source` that isn't done yet.
 
@@ -435,6 +514,9 @@ def convert_tree(
         `FIRST_RUN_DAYS` days before `today`.
     today : datetime.date or None
         Today's date; for tests.
+    dry_run : bool
+        Only list the lights that would be converted (`RunReport.would_convert`);
+        convert, write and record nothing.
 
     Returns
     -------
@@ -481,6 +563,7 @@ def convert_tree(
                     profile,
                     cache,
                     report,
+                    dry_run=dry_run,
                 )
             except (FolderError, CalibrationError) as error:
                 message = str(error)

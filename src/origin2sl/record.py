@@ -23,8 +23,16 @@ chosen by `resolve_record_path`.
 For each light the record also keeps the light's path, size and modification
 time, the path, size, modification time and SHA-256 checksum of the dark, flat
 and bias it was calibrated with, and the ``.star`` file written. That makes
-each result traceable. The record is never pruned: every row is what stops one
-frame from being uploaded twice. It grows by about 1 kB per frame.
+each result traceable.
+
+A light that photometry found **unusable** (too few stars, no plate solution:
+the light itself is at fault, typically clouds) is recorded too, with outcome
+``unusable`` and the reason, so later runs don't try it again. A light that
+failed for a reason that may go away (no network, a settings mistake) is not
+recorded, and the next run tries it again.
+
+The record is never pruned: every row is what stops one frame from being
+uploaded twice. It grows by about 1 kB per frame.
 """
 
 from __future__ import annotations
@@ -46,7 +54,11 @@ RECORD_ENV = "ORIGIN2SL_RECORD"
 
 #: Camera ID used when a light's header has no ``CAMERA`` keyword (old firmware).
 UNKNOWN_CAMERA = "unknown-camera"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+
+#: Outcomes stored for a light.
+CONVERTED = "converted"
+UNUSABLE = "unusable"
 
 _ROLES = ("dark", "flat", "bias")
 
@@ -65,7 +77,9 @@ CREATE TABLE IF NOT EXISTS frames (
     bias TEXT, bias_size INTEGER, bias_mtime REAL, bias_sha256 TEXT,
     output TEXT NOT NULL,
     converted_at TEXT NOT NULL,
-    origin2sl_version TEXT NOT NULL
+    origin2sl_version TEXT NOT NULL,
+    outcome TEXT NOT NULL DEFAULT 'converted',
+    reason TEXT
 );
 """
 
@@ -176,13 +190,20 @@ class ConversionRecord:
         missing.
     version : str
         The origin2sl version, stored with each frame.
+    create : bool
+        Whether to create the file if it is missing. If False and it is
+        missing, an empty record is kept in memory instead (for a dry run,
+        which must not create files).
     """
 
-    def __init__(self, path: str | Path, version: str) -> None:
+    def __init__(self, path: str | Path, version: str, *, create: bool = True) -> None:
         self.path = Path(path)
         self.version = version
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(self.path)
+        if create or self.path.exists():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self._db = sqlite3.connect(self.path)
+        else:
+            self._db = sqlite3.connect(":memory:")
         self._db.executescript(_SCHEMA)
         row = self._db.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
@@ -190,6 +211,16 @@ class ConversionRecord:
         if row is None:
             self._db.execute(
                 "INSERT INTO meta VALUES ('schema_version', ?)", (str(SCHEMA_VERSION),)
+            )
+            self._db.commit()
+        elif int(row[0]) == 1:
+            # Format 1 had no outcome: every row was a converted light.
+            self._db.executescript(
+                "ALTER TABLE frames ADD COLUMN outcome TEXT NOT NULL "
+                "DEFAULT 'converted';"
+                "ALTER TABLE frames ADD COLUMN reason TEXT;"
+                f"UPDATE meta SET value = '{SCHEMA_VERSION}' "
+                "WHERE key = 'schema_version';"
             )
             self._db.commit()
         elif int(row[0]) != SCHEMA_VERSION:
@@ -212,12 +243,27 @@ class ConversionRecord:
         """Close the database at the end of a ``with`` block."""
         self.close()
 
+    def count(self, outcome: str | None = None) -> int:
+        """Return how many frames have been recorded.
+
+        Parameters
+        ----------
+        outcome : str or None
+            Count only frames with this outcome (`CONVERTED` or `UNUSABLE`);
+            None counts all.
+        """
+        if outcome is None:
+            return self._db.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+        return self._db.execute(
+            "SELECT COUNT(*) FROM frames WHERE outcome = ?", (outcome,)
+        ).fetchone()[0]
+
     def is_empty(self) -> bool:
         """Tell whether no frame has ever been recorded."""
         return self._db.execute("SELECT 1 FROM frames LIMIT 1").fetchone() is None
 
     def lookup(self, frame_key: str) -> dict[str, object] | None:
-        """Return the stored row for a frame, or None if it was never converted.
+        """Return the stored row for a frame, or None if it was never recorded.
 
         Parameters
         ----------
@@ -244,8 +290,11 @@ class ConversionRecord:
         light: FileInfo,
         calibration: CalibrationSet,
         output: str,
+        *,
+        outcome: str = CONVERTED,
+        reason: str | None = None,
     ) -> None:
-        """Record that a light was converted.
+        """Record that a light was converted, or found unusable.
 
         Parameters
         ----------
@@ -258,7 +307,11 @@ class ConversionRecord:
         calibration : CalibrationSet
             The calibration files used, with their checksums.
         output : str
-            The ``.star`` file written.
+            The ``.star`` file written; empty for an unusable light.
+        outcome : str
+            `CONVERTED`, or `UNUSABLE` for a light photometry rejected.
+        reason : str or None
+            Why the light was unusable.
         """
         values: dict[str, object] = {
             "frame_key": frame_key,
@@ -269,6 +322,8 @@ class ConversionRecord:
             "output": output,
             "converted_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "origin2sl_version": self.version,
+            "outcome": outcome,
+            "reason": reason,
         }
         for role in _ROLES:
             info = calibration.file(role)

@@ -28,6 +28,28 @@ recorded light again on its own, whatever happens afterwards:
 Converting frames again on purpose (for example after a calibration fix) will need
 an explicit option. There is none yet.
 
+### Lights that can't be converted
+
+Some lights can't give a starlist at all: cloud, wind or a slew leaves too few
+stars, no star image to measure, or no plate solution. Trying them on every run
+would only repeat the same photometry for the same answer, so they are recorded too,
+with outcome `unusable` and bandaid's reason, and are not tried again. A cloudy run
+of frames is not a failure: the run's exit status stays 0.
+
+Only failures that belong to the light itself count. bandaid's `TooFewStarsError`,
+`PSFFitError`, `WCSSolveError` (and its scale and pointing variants),
+`NoUsableStarsError`, `CentroidPlaneError` and `DegenerateBayerChannelError` make a
+light unusable, as does the folder's photometry preparation failing on that light
+for one of those reasons (`src/origin2sl/photometry.py`). Everything else is **not**
+recorded, and the next run tries the light again:
+
+- no network (Gaia catalog or centroiding model can't be downloaded);
+- a settings mistake, or missing metadata (no time zone, no position);
+- a header bandaid doesn't understand, an ambiguous clock-change hour, or an invalid
+  starlist: a later version may fix these;
+- a light cut short (still being copied), or a calibration error;
+- a folder whose preparation failed on 5 lights: its remaining lights wait.
+
 ## 2. How a frame is identified
 
 Each light has a **frame key**:
@@ -53,16 +75,21 @@ key needs to be unique per frame, not to name the telescope.
 
 The record also keeps, for tracing only: the light's path, size and modification
 time; the path, size, modification time and SHA-256 checksum of the dark, flat and
-bias used; the `.star` file written (full path); the time of conversion; and the
-origin2sl version.
+bias used; the `.star` file written (full path; empty for an unusable light); the
+outcome (`converted` or `unusable`) and, for an unusable light, the reason; the time
+of conversion; and the origin2sl version.
+
+Record format 2 added the outcome and reason. A format 1 record (before unusable
+lights were recorded) is upgraded in place when it is first opened, every row
+becoming `converted`.
 
 ## 3. Where it lives, and how the observer chooses
 
 One SQLite file per user. In order of precedence:
 
 1. A location the observer gives: the `--record` command-line option, or the `record`
-   setting in the user config file (milestones 7–8; in Phase 2, a field in the GUI's
-   settings).
+   setting in the settings file (`docs/metadata.md` section 3; in Phase 2, a field in
+   the GUI's settings).
 2. The `ORIGIN2SL_RECORD` environment variable (for testing and unusual setups).
 3. The default:
    - Windows: `%LOCALAPPDATA%\origin2sl\conversion-record.sqlite`
@@ -72,7 +99,8 @@ One SQLite file per user. In order of precedence:
 
 `%LOCALAPPDATA%` isn't included in most Windows backups or OneDrive sync. An observer
 who wants the record backed up can point it at a folder that is, such as one under
-Documents.
+Documents. `origin2sl paths` shows which file is in use and how many frames it
+holds.
 
 ## 4. The first run
 

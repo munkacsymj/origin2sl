@@ -19,10 +19,9 @@ It can also make life harder, to test how the FTP source copes:
 - ``throttle``: limit download speed in bytes per second, like slow Wi-Fi;
 - ``faults``: make downloads fail partway through, like a Wi-Fi dropout.
 
-How the real Origin's FTP server behaves (login, listing format, timestamps,
-whether it supports ``MLSD``, ``SIZE``, ``MDTM`` or ``REST``) is not known
-yet; that is Phase 2 reconnaissance. This server uses pyftpdlib's defaults,
-which support all of those.
+It copies what Phase 2 found on a real Origin (``docs/ftp-test-server.md``):
+anonymous login, a Unix-style ``LIST``, ``SIZE``, ``MDTM`` in UTC and
+``REST``, and no ``MLSD`` or ``MLST`` (`ORIGIN_LACKS`).
 """
 
 from __future__ import annotations
@@ -52,6 +51,11 @@ READ_ONLY_COMMANDS = frozenset(
         "RETR", "REST", "ABOR",
     }
 )  # fmt: skip
+
+#: Commands pyftpdlib offers that the Origin's FTP server doesn't: it answers
+#: them with "500 Unknown command" and leaves them out of FEAT (firmware
+#: 1.4.6084). Not offering them keeps origin2sl from coming to depend on them.
+ORIGIN_LACKS = frozenset({"MLSD", "MLST", "MFMT"})
 
 #: pyftpdlib permissions for read-only access: change folder, list, read.
 READ_ONLY_PERMISSIONS = "elr"
@@ -205,6 +209,11 @@ class OriginFTPServer:
                 super().pre_process_command(line, cmd, arg)
 
         _Handler.authorizer = authorizer
+        _Handler.proto_cmds = {
+            cmd: info
+            for cmd, info in FTPHandler.proto_cmds.items()
+            if cmd not in ORIGIN_LACKS
+        }
         if throttle is not None:
 
             class _DTP(ThrottledDTPHandler):

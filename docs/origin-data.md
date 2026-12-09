@@ -24,6 +24,14 @@ Old firmware named folders differently, such as
 `Stephan's_Quintet_08-06-24_00_18_13`. origin2sl takes a session's date from its
 folder name when it can, otherwise from its oldest light.
 
+On the Origin itself, as its FTP server shows them, the session folders are in
+`/Astrophotography`. Next to it, `/Calibration` holds the Origin's calibration
+library: one folder per camera used, with many numbered darks and biases. Each
+session folder already has its own master dark and bias, probably copied from
+there (the names match, but this hasn't been checked). origin2sl doesn't read
+`/Calibration`. [ftp-test-server.md](ftp-test-server.md) has the
+details.
+
 ## 2. Files in a session folder
 
 From the sample (`V426_Ophiuchi_2026-08-29_20-43-40`):

@@ -339,7 +339,7 @@ time zone, *S_cal* and so on). bandaid uses them in place of what the header say
 127.0.0.1 can only be reached from that computer, not from the network.
 
 **Anonymous login.** Signing in to an FTP server as `anonymous`, with no password.
-The Origin's FTP server is expected to work this way.
+The Origin's FTP server works this way.
 
 **Branch.** A separate line of work in a *git* repository. New work is done on a
 branch and joins `main` through a *pull request*.
@@ -381,6 +381,13 @@ cleans up afterwards, such as a temporary folder or a running test FTP server.
 **FTP (File Transfer Protocol).** An old, simple way to copy files between computers
 over a network. The Origin runs an FTP server on Wi-Fi. *D9*: origin2sl only ever
 lists and downloads; it never changes anything on the telescope.
+
+**FTP commands (`LIST`, `NLST`, `MLSD`, `SIZE`, `MDTM`, `REST`, `RETR`).** The short
+words an FTP client sends to the server. `LIST` and `NLST` list a folder (as text, or
+names only); `MLSD` lists it in a machine-readable format (the Origin lacks it);
+`SIZE` and `MDTM` ask for a file's size and last-change time; `RETR` downloads a
+file; `REST` makes the next download start part-way in, to resume one that broke.
+`docs/ftp-test-server.md` lists what the Origin supports.
 
 **git, repository (repo).** git keeps the full history of a project's files. A
 repository is one project under git. origin2sl's is public, at

@@ -438,6 +438,11 @@ or newer.
 
 **SQLite.** A small database kept in a single file. The conversion record is one.
 
+**Timeout (time limit).** How long a program waits for an answer before deciding
+the other side is gone. An Origin switched off mid-download sends no error, it
+just goes quiet, so origin2sl's FTP source gives up waiting after 30 seconds and
+reconnects.
+
 **TOML.** A simple text format for settings files: `name = value` lines, with `#` for
 comments.
 

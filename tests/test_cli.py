@@ -223,3 +223,75 @@ def test_tracebacks_go_to_the_log_file_only(image_root, tmp_path, monkeypatch):
     assert "RuntimeError: a bug" in result.output  # in the summary
     assert "Traceback" not in result.output
     assert "Traceback" in (out / cli.LOG_NAME).read_text()
+
+
+class TestConvertOverFTP:
+    """ORIGIN_ROOT as an ftp:// address, against the test FTP server."""
+
+    def url(self, server, folder=""):
+        return f"ftp://{server.host}:{server.port}{folder}"
+
+    def test_converts_from_the_origin(
+        self, make_ftp_server, origin_ftp_root, tmp_path, jobs
+    ):
+        server = make_ftp_server(origin_ftp_root)
+        out = tmp_path / "stars"
+        result = invoke("convert", self.url(server), "-o", out, "--since", "2026-01-01")
+        assert result.exit_code == 1, result.output  # one frame failed, as above
+        assert "Converted 4 lights." in result.output
+        session = "Target_2026-08-29_20-43-40"
+        assert (out / session / "Light0001.star").read_text() == "Light0001.fits\n"
+        log = (out / cli.LOG_NAME).read_text()
+        assert f"connecting to {self.url(server)}" in log
+        assert server.unexpected_commands() == []  # D9
+
+        result = invoke("convert", self.url(server), "-o", out, "--since", "2026-01-01")
+        assert "Converted 0 lights." in result.output
+        assert server.unexpected_commands() == []
+
+    def test_dry_run(self, make_ftp_server, origin_ftp_root, tmp_path, jobs):
+        server = make_ftp_server(origin_ftp_root)
+        out = tmp_path / "stars"
+        result = invoke(
+            "convert", self.url(server), "-o", out, "--since", "2026-01-01", "--dry-run"
+        )
+        assert result.exit_code == 0, result.output
+        assert "6 lights would be converted" in result.output
+        assert not out.exists()
+
+    def test_unreachable(self, tmp_path):
+        result = invoke("convert", "ftp://127.0.0.1:9", "-o", tmp_path / "stars")
+        assert result.exit_code == 1
+        assert "can't reach 127.0.0.1" in result.output
+        assert "Traceback" not in result.output
+
+    def test_missing_folder(self, make_ftp_server, origin_ftp_root, tmp_path):
+        server = make_ftp_server(origin_ftp_root)
+        result = invoke("convert", self.url(server, "/Nope"), "-o", tmp_path / "s")
+        assert result.exit_code == 1
+        assert "is not a folder on the FTP server" in result.output
+
+    def test_bad_address(self, tmp_path):
+        result = invoke("convert", "ftp://me:pw@origin.local", "-o", tmp_path)
+        assert result.exit_code == 2
+        assert "anonymous" in result.output
+
+    def test_lost_contact_stops_the_run_cleanly(
+        self, make_ftp_server, origin_ftp_root, tmp_path, jobs, monkeypatch, user_files
+    ):
+        from origin2sl import ftp_source
+        from origin2sl.devtools.ftp_server import Faults
+
+        monkeypatch.setattr(ftp_source, "RETRY_FOR", 0.3)
+        monkeypatch.setattr(ftp_source, "RETRY_DELAY", 0.1)
+        server = make_ftp_server(
+            origin_ftp_root,
+            faults=Faults(fail_after_bytes=0, files="Light0002.fits", times=999),
+        )
+        out = tmp_path / "stars"
+        result = invoke("convert", self.url(server), "-o", out, "--since", "2026-01-01")
+        assert result.exit_code == 1
+        assert "lost contact with 127.0.0.1" in result.output
+        assert "run the same command again" in result.output
+        with ConversionRecord(user_files[1], "test") as record:
+            assert record.count() == 1  # only Light0001 of the first session

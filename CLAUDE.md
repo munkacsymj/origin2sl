@@ -85,7 +85,8 @@ line length 88, `pathlib` over `os.path`.
 |---|---|
 | `src/origin2sl/cli.py` | Command line: `convert`, `init-config`, `paths` (`docs/cli.md`) |
 | `src/origin2sl/runner.py` | Drives a run: folders, record, calibration, photometry, output |
-| `src/origin2sl/sources.py` | Image-source layer (local folder now; FTP source in Phase 2) |
+| `src/origin2sl/sources.py` | Image-source layer: `LocalSource` (a folder), `walk` |
+| `src/origin2sl/ftp_source.py` | `FTPSource`: reads the Origin over FTP (`ftp://` address), retries and resumes |
 | `src/origin2sl/folders.py` | Session-folder checks and file classification (D6) |
 | `src/origin2sl/calibration.py` | Dark/flat/bias calibration and saturation (`docs/calibration.md`) |
 | `src/origin2sl/photometry.py` | bandaid calls (`prepare_batch`, `process_frame`), unusable-light errors |

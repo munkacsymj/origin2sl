@@ -3,7 +3,8 @@
 Commands:
 
 - ``origin2sl convert ORIGIN_ROOT -o OUTPUT``: convert every new light under
-  ORIGIN_ROOT into a ``.star`` file under OUTPUT.
+  ORIGIN_ROOT (a folder, or the Origin itself as ``ftp://origin.local``) into a
+  ``.star`` file under OUTPUT.
 - ``origin2sl init-config --observer XYZ``: write a starting settings file.
 - ``origin2sl paths``: show where the settings file and the conversion record
   are.
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import click
@@ -27,6 +28,7 @@ from origin2sl.config import (
     resolve_config_path,
     write_config_template,
 )
+from origin2sl.ftp_source import FTPSource, parse_ftp_url
 from origin2sl.record import (
     CONVERTED,
     RECORD_ENV,
@@ -35,7 +37,7 @@ from origin2sl.record import (
     resolve_record_path,
 )
 from origin2sl.runner import FrameProcessor, RunReport, convert_tree
-from origin2sl.sources import LocalSource
+from origin2sl.sources import ImageSource, LocalSource, SourceUnavailableError
 
 #: The log file written in the output folder, unless ``--log-file`` says
 #: otherwise. Each run is appended.
@@ -178,11 +180,53 @@ def main():
     """Convert Celestron Origin raw frames into AAVSO starlist files."""
 
 
+class _OriginRoot(click.ParamType):
+    """ORIGIN_ROOT: an existing folder, or an ``ftp://`` address."""
+
+    name = "folder or ftp:// address"
+
+    def convert(
+        self, value: object, param: click.Parameter | None, ctx: click.Context | None
+    ) -> Path | str:
+        """Check a folder exists, or an ``ftp://`` address is well formed.
+
+        Parameters
+        ----------
+        value : object
+            What was typed.
+        param : click.Parameter or None
+            The parameter, for error messages.
+        ctx : click.Context or None
+            The command's context, for error messages.
+
+        Returns
+        -------
+        Path or str
+            The folder, or the address unchanged.
+        """
+        if isinstance(value, str) and value.lower().startswith("ftp://"):
+            try:
+                parse_ftp_url(value)
+            except ValueError as error:
+                self.fail(str(error), param, ctx)
+            return value
+        folder = click.Path(exists=True, file_okay=False, path_type=Path)
+        return folder.convert(value, param, ctx)
+
+
+def _open_source(origin_root: Path | str) -> ImageSource:
+    """Return the image source for ORIGIN_ROOT, connecting if it is FTP."""
+    if isinstance(origin_root, str):
+        logging.getLogger("origin2sl").info("connecting to %s", origin_root)
+        try:
+            return FTPSource.from_url(origin_root)
+        except (SourceUnavailableError, NotADirectoryError) as error:
+            raise click.ClickException(str(error)) from error
+    return LocalSource(origin_root)
+
+
 @main.command()
-@click.argument(
-    "origin_root",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-)
+@click.argument("origin_root", type=_OriginRoot())
 @click.option(
     "-o",
     "--output",
@@ -232,9 +276,11 @@ def convert(
 ):
     """Convert every new light frame found under ORIGIN_ROOT.
 
-    ORIGIN_ROOT is a copy of the Origin's images, such as a FileZilla copy.
-    Finish copying before running. A light is converted at most once, ever:
-    the conversion record remembers it even after its .star file is deleted.
+    ORIGIN_ROOT is either a copy of the Origin's images, such as a FileZilla
+    copy (finish copying before running), or the Origin itself:
+    ftp://origin.local reads its images straight over Wi-Fi. A light is
+    converted at most once, ever: the conversion record remembers it even
+    after its .star file is deleted.
     """
     config = _load_config(config_path)
     if not dry_run and not config.observer:
@@ -259,20 +305,31 @@ def convert(
         )
         logger.info("settings: %s", config.describe_source())
         logger.info("conversion record: %s", record_file)
-        try:
-            record = ConversionRecord(record_file, __version__, create=not dry_run)
-        except (OSError, ValueError) as error:
-            msg = f"can't open the conversion record {record_file}: {error}"
-            raise click.ClickException(msg) from error
-        with record:
-            report = convert_tree(
-                LocalSource(origin_root),
-                output_root,
-                _no_photometry if dry_run else make_processor(config),
-                record=record,
-                since=since.date() if since else None,
-                dry_run=dry_run,
-            )
+        with ExitStack() as stack:
+            source = _open_source(origin_root)
+            if isinstance(source, FTPSource):
+                stack.callback(source.close)
+            try:
+                record = ConversionRecord(record_file, __version__, create=not dry_run)
+            except (OSError, ValueError) as error:
+                msg = f"can't open the conversion record {record_file}: {error}"
+                raise click.ClickException(msg) from error
+            stack.enter_context(record)
+            try:
+                report = convert_tree(
+                    source,
+                    output_root,
+                    _no_photometry if dry_run else make_processor(config),
+                    record=record,
+                    since=since.date() if since else None,
+                    dry_run=dry_run,
+                )
+            except SourceUnavailableError as error:
+                msg = (
+                    f"{error}. Lights converted before this are recorded; run the "
+                    "same command again to carry on with the rest."
+                )
+                raise click.ClickException(msg) from error
         lines = _summary(report, output_root, dry_run)
         for line in lines:
             logging.getLogger(SUMMARY_LOGGER).info("%s", line.strip())

@@ -1,8 +1,8 @@
 """Image sources: where Origin files are read from.
 
 Everything else in origin2sl reads files through an image source, so it doesn't
-care whether they are in a local folder (for example a FileZilla copy) or, later,
-on the Origin's FTP server.
+care whether they are in a local folder (`LocalSource`, for example a FileZilla
+copy) or on the Origin's FTP server (`origin2sl.ftp_source.FTPSource`).
 
 A source names each file by its path relative to the image root, written with
 forward slashes (`PurePosixPath`), plus its size and modification time. That
@@ -21,6 +21,15 @@ from pathlib import Path, PurePosixPath
 from typing import Protocol
 
 ROOT = PurePosixPath(".")
+
+
+class SourceUnavailableError(ConnectionError):
+    """The image source can't be reached, even after retrying.
+
+    For example, the Origin was switched off or left the Wi-Fi and didn't come
+    back. Nothing about the lights not yet converted has been recorded, so
+    the next run picks them up.
+    """
 
 
 @dataclass(frozen=True, order=True)

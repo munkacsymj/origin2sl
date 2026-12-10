@@ -75,11 +75,21 @@ Paths are relative to the image root, written with forward slashes on every
 operating system. Each file comes with its size and modification time
 (`FileInfo`).
 
-Today the only source is `LocalSource`: a folder on the computer, such as a
-FileZilla copy. **Phase 2's FTP source is a second class with the same five
-methods**, reading from the Origin with Python's `ftplib`. Because the rest of the
-code only uses those methods, it won't need to change. An image source only ever
-reads (D9).
+There are two sources:
+
+- `LocalSource` (`sources.py`): a folder on the computer, such as a FileZilla copy.
+- `FTPSource` (`ftp_source.py`, Phase 2): the Origin itself, read over Wi-Fi with
+  Python's `ftplib`. It lists with `LIST` and `MDTM` (the Origin has no `MLSD`) and
+  downloads each file into memory. A lost connection is retried, and a broken
+  download resumed with `REST`, for up to 10 minutes; after that it raises
+  `SourceUnavailableError`, which stops the run without recording anything more.
+  The command line picks it when `ORIGIN_ROOT` is an `ftp://` address
+  ([cli.md](cli.md)).
+
+The rest of the code only uses the five methods, so it didn't change for FTP. An
+image source only ever reads (D9). `FTPSource` also refuses, inside its FTP client,
+to send any command but logging in, moving between folders, listing and
+downloading.
 
 ## 4. The frame processor
 

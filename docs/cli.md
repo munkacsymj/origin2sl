@@ -44,6 +44,48 @@ example, on Windows:
 origin2sl convert C:\Users\you\Origin -o C:\Users\you\stars
 ```
 
+### Straight from the Origin (FTP)
+
+`ORIGIN_ROOT` can instead be the Origin itself, reached over Wi-Fi by FTP (the
+way FileZilla copies files, see the [glossary](glossary.md)). Switch the Origin on
+and connect this computer to the same Wi-Fi, then:
+
+```bash
+origin2sl convert ftp://origin.local -o C:\Users\you\stars
+```
+
+- `ftp://origin.local` reads the Origin's `/Astrophotography` folder, where it keeps
+  its session folders. A folder can be given after the name, such as
+  `ftp://origin.local/Astrophotography/V426_Ophiuchi_2026-08-29_20-43-40` for one
+  session. `origin.local` can be replaced by the Origin's address, and a port can
+  be added for a test server (`ftp://127.0.0.1:2121`). The login is anonymous, so
+  the address has no user name.
+- origin2sl only lists and downloads; it never changes anything on the Origin
+  (decision D9). Each light is downloaded into memory, converted, and not kept.
+- If the connection is lost (the Origin switched off, Wi-Fi gone), origin2sl waits
+  and tries again for up to 10 minutes, then resumes the download where it stopped.
+  If the Origin doesn't come back, the run stops with "lost contact with
+  origin.local". Lights converted before that are recorded; run the same command
+  again to carry on.
+- If the Origin can't be reached at all, the run stops at once: "can't reach
+  origin.local".
+- A light converted from a FileZilla copy is recognized as converted when read over
+  FTP, and the other way round (decision D11: each light is converted at most once).
+  The first time you switch between them, the log may note that a folder's dark or
+  flat looks different: the file times differ between a copy and the Origin. That
+  note is harmless.
+- Run it after the Origin has finished recording. If a session is still being
+  recorded, lights not yet finished are skipped and picked up by the next run, but
+  if the Origin hasn't written the session's dark or flat yet, the folder is
+  reported as unusable (decision D6) until a later run. When the Origin writes
+  those files hasn't been checked yet.
+
+This was developed against the test FTP server
+([ftp-test-server.md](ftp-test-server.md)), then tried on a real Origin: a
+30-light session converted straight from it, a second run converted nothing, and
+after the power button was pressed mid-run, the next run converted exactly the
+lights that were left.
+
 | Option | What it does |
 |---|---|
 | `--since YYYY-MM-DD` | Convert only sessions that started on or after this date. Without it, a first run (empty conversion record) converts only the last 3 days ([conversion-record.md](conversion-record.md) section 4). |
@@ -84,7 +126,8 @@ check:
   unfinished (still being copied) don't count as failures: they are tried again next
   run.
 - `1`: a light couldn't be converted, a session folder couldn't be used (a missing
-  dark or flat: decision D6), or the settings are wrong. The summary says which.
+  dark or flat: decision D6), the settings are wrong, or the Origin couldn't be
+  reached over FTP. The summary says which.
 - `2`: a mistake on the command line, such as a bad `--since` date.
 
 ### What happens to a light that fails

@@ -207,10 +207,10 @@ class TestFaults:
         ftp = connect(server)
         ftp.timeout = 0.5  # data connections
         ftp.sock.settimeout(0.5)  # the control connection
-        start = time.monotonic()
-        with pytest.raises(TimeoutError):  # silence, not an error reply
+        # A timeout, not an error reply: the client gave up while the server was
+        # still silent. (Once the stall ends, the server replies with an error.)
+        with pytest.raises(TimeoutError):
             download(ftp, f"{A}/Light0001.fits")
-        assert time.monotonic() - start < 2
         ftp.close()
         time.sleep(2)  # the stall ends; the server answers again
         ftp = connect(server)

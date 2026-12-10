@@ -4,6 +4,7 @@ import socket
 import time
 from datetime import date
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 
 import pytest
 from conftest import SHAPE
@@ -189,28 +190,44 @@ class TestDropouts:
             source.read_bytes(LIGHT)
 
     def test_a_long_outage_is_reported_now_and_then(self, serve, monkeypatch, caplog):
-        monkeypatch.setattr(ftp_source, "_STILL_TRYING_EVERY", 0.7)
-        server = serve()
-        source = open_source(server, timeout=0.2, retry_for=2, retry_delay=0.05)
-        source.list_folder(ROOT)
-        connects = []
-        real_connect = source._connect
-        monkeypatch.setattr(
-            source, "_connect", lambda: connects.append(1) or real_connect()
+        # A pretend clock, so a 10-minute outage takes no real time and the
+        # result doesn't depend on how busy the computer is.
+        clock = [0.0]
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        fake_time = SimpleNamespace(
+            monotonic=lambda: clock[0], sleep=sleep, strptime=time.strptime
         )
-        server.stop()
+        source = open_source(serve(), retry_for=600, retry_delay=10)
+        source.list_folder(ROOT)
+        monkeypatch.setattr(ftp_source, "time", fake_time)
+        tries = []
+
+        def refuse():
+            tries.append(clock[0])
+            msg = "Origin restarting"
+            raise ConnectionRefusedError(msg)
+
+        monkeypatch.setattr(source, "_connect", refuse)
+        source._drop()  # the Origin goes away
         with (
             caplog.at_level("WARNING", logger="origin2sl.ftp_source"),
-            pytest.raises(SourceUnavailableError, match="within 2 s"),
+            pytest.raises(SourceUnavailableError, match="within 10 min"),
         ):
             source.read_bytes(LIGHT)
-        source.close()
         warnings = [r.getMessage() for r in caplog.records]
-        assert "connection lost" in warnings[0]
-        assert "for up to 2 s" in warnings[0]
-        assert all("still can't reach" in w for w in warnings[1:])
-        assert len(connects) >= 4  # it kept trying...
-        assert len(warnings) <= 4  # ...but didn't say so every time
+        assert tries == [10.0 * n for n in range(61)]  # every 10 s for 10 min
+        assert warnings[0].endswith(
+            "connection lost (Origin restarting); trying again every 10 s "
+            "for up to 10 min"
+        )
+        # Then one line a minute, not one per try.
+        assert warnings[1:] == [
+            f"still can't reach 127.0.0.1 (Origin restarting); giving up in {m} min"
+            for m in range(9, 0, -1)
+        ]
 
     def test_unreachable_is_reported_at_once(self):
         start = time.monotonic()

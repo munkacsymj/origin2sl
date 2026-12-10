@@ -124,7 +124,7 @@ Milestones, roughly in order:
 
 1. **Onboarding:** install from the guide, then reproduce the Phase 1 results on a subset of the sample data **before** working with the telescope's own data.
 2. **Real telescope data, the FileZilla way:** copy a few nights with FileZilla and run origin2sl on the copies. Turn every loud error and firmware difference into a GitHub issue or PR. This is the first useful release for the observer.
-3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full listing of the Origin's FTP folders.
+3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full listing of the Origin's FTP folders. *In progress:* the FTP server's login, folders, commands, file times, speed and behavior after a power-off are answered, and the test FTP server matches them (`docs/ftp-test-server.md`); the remaining open questions are under Open items.
 4. **FTP image source:** read directly from the Origin's FTP server, using `ftplib` from Python's standard library.
    - Developed and tested against the local FTP test server first, then against the Origin.
    - List and download only (D9), with a test that fails if any other FTP command is sent.
@@ -194,12 +194,13 @@ Needs 3a's spec and staging for the end-to-end work. Work against the draft spec
 
 ## Open items
 
-- **FTP questions for Phase 2:**
-  - What login does the Origin's FTP server use? Celestron's release notes say anonymous FTP for astrophotography data arrived in 1.2.5094, so probably anonymous.
-  - How is the Origin's IP address found, and does it change? Beta 1.6.6328 serves a web app at `http://origin.local/app/`, so the name `origin.local` may work instead of an address. Does the Origin need to be switched on and awake for FTP to work?
-  - Is the calibration folder visible over FTP? The release notes add it in beta 1.2.5171 (stable from 1.2.5282).
-  - What folder does the image tree start from on the FTP server?
-  - About how long does a night's images take to transfer?
+- **FTP questions for Phase 2** (answers from task 3, 2026-12-08; details in `docs/ftp-test-server.md`, "What the real Origin does"):
+  - What login does the Origin's FTP server use? **Answered: anonymous**, port 21.
+  - How is the Origin's IP address found, and does it change? **Partly answered:** the name `origin.local` works, so the address isn't needed. Whether the address behind it changes is still open. Does the Origin need to be switched on and awake for FTP to work? **Partly answered:** pressing the power button mid-transfer stops the data at once and silently. After switching back on, FTP works again after about 75 s, and downloads resume correctly with `REST`. Whether it sleeps by itself when idle, and what FTP does then, is still open.
+  - Is the calibration folder visible over FTP? **Answered: yes**, as `/Calibration`, with one folder per camera. origin2sl doesn't need it, and the FTP source must not walk it (its camera folders would fail D6).
+  - What folder does the image tree start from on the FTP server? **Answered: `/Astrophotography`.**
+  - About how long does a night's images take to transfer? **Answered: about 7 MB/s** on one connection, so about 15 minutes for a 6 GB night.
+  - Also found: no `MLSD`; `SIZE`, `MDTM` and `REST` work; file times are UTC. The test FTP server now matches.
   - Are the raw frames kept on the computer after copying, or deleted? That decides whether origin2sl keeps or discards raw frames.
   - Does FileZilla keep the files' original timestamps?
 - A real Origin data set whose folders have different calibration files, to test per-folder calibration (D10).

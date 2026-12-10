@@ -110,6 +110,29 @@ def make_ftp_server():
 
 
 @pytest.fixture
-def ftp_server(make_ftp_server, image_root):
-    """A test FTP server serving the two-folder `image_root` tree."""
-    return make_ftp_server(image_root)
+def origin_ftp_root(tmp_path):
+    """A tree laid out like the Origin's FTP server (docs/ftp-test-server.md).
+
+    Session folders sit in ``Astrophotography/``. ``Calibration/`` holds one
+    folder per camera with the Origin's library of calibration frames (many
+    darks and biases, no flat), plus folders that aren't images at all.
+    """
+    root = tmp_path / "origin_ftp"
+    photos = root / "Astrophotography"
+    make_session(photos / "Target_2026-08-29_20-43-40", hot={(2, 3): 1000})
+    make_session(photos / "Target_2026-08-29_21-40-36", hot={(5, 7): 2000})
+    camera = root / "Calibration" / "Origin678C-test"
+    base = np.full(SHAPE, PEDESTAL)
+    for n in (1, 2):
+        write_fits(camera / f"bias000{n}.fits", base, IMAGETYP="BIAS")
+        write_fits(camera / f"dark000{n}.fits", base, IMAGETYP="DARK")
+        (camera / f"dark000{n}.json").write_text("{}")
+    (camera / "Original").mkdir()
+    (root / "Calibration" / "Collimation").mkdir()
+    return root
+
+
+@pytest.fixture
+def ftp_server(make_ftp_server, origin_ftp_root):
+    """A test FTP server serving the Origin-like `origin_ftp_root` tree."""
+    return make_ftp_server(origin_ftp_root)

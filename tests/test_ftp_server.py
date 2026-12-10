@@ -8,12 +8,13 @@ import time
 import pytest
 
 from origin2sl.devtools.ftp_server import (
+    ORIGIN_LACKS,
     READ_ONLY_COMMANDS,
     Faults,
     OriginFTPServer,
 )
 
-A = "night/Target_20-43-40"
+A = "Astrophotography/Target_2026-08-29_20-43-40"
 
 
 def connect(server):
@@ -33,8 +34,8 @@ def download(ftp, path, rest=None):
 class TestServing:
     def test_anonymous_login_and_listing(self, ftp_server):
         ftp = connect(ftp_server)
-        assert ftp.nlst() == ["night"]
-        names = sorted(name for name, _ in ftp.mlsd(A))
+        assert ftp.nlst() == ["Astrophotography", "Calibration"]
+        names = sorted(ftp.nlst(A))
         assert names == [
             "Light0001.fits",
             "Light0002.fits",
@@ -46,19 +47,40 @@ class TestServing:
         ]
         ftp.quit()
 
-    def test_sizes_and_times_match_the_files(self, ftp_server, image_root):
-        local = image_root / A / "Light0001.fits"
+    def test_list_is_unix_style(self, ftp_server):
+        ftp = connect(ftp_server)
+        lines = []
+        ftp.retrlines(f"LIST {A}", lines.append)
+        ftp.quit()
+        light = next(line for line in lines if line.endswith("Light0001.fits"))
+        assert light.startswith("-r")
+        assert len(light.split(None, 8)) == 9  # mode links owner group size date name
+
+    def test_lacks_what_the_origin_lacks(self, ftp_server):
+        ftp = connect(ftp_server)
+        features = ftp.sendcmd("FEAT")
+        for cmd in ("SIZE", "MDTM", "REST"):
+            assert cmd in features
+        for cmd in sorted(ORIGIN_LACKS):
+            assert cmd not in features
+            with pytest.raises(ftplib.error_perm, match=r"^500"):
+                ftp.sendcmd(f"{cmd} {A}")
+        ftp.quit()
+
+    def test_sizes_and_times_match_the_files(self, ftp_server, origin_ftp_root):
+        local = origin_ftp_root / A / "Light0001.fits"
         ftp = connect(ftp_server)
         assert ftp.size(f"{A}/Light0001.fits") == local.stat().st_size
         reply = ftp.sendcmd(f"MDTM {A}/Light0001.fits")
+        # UTC, as on the Origin
         expected = time.strftime("%Y%m%d%H%M%S", time.gmtime(local.stat().st_mtime))
         assert reply == f"213 {expected}"
         ftp.quit()
 
-    def test_download_is_byte_for_byte(self, ftp_server, image_root):
+    def test_download_is_byte_for_byte(self, ftp_server, origin_ftp_root):
         ftp = connect(ftp_server)
         data = download(ftp, f"{A}/dark0003.fits")
-        assert data == (image_root / A / "dark0003.fits").read_bytes()
+        assert data == (origin_ftp_root / A / "dark0003.fits").read_bytes()
         ftp.quit()
 
     def test_root_must_be_a_folder(self, tmp_path):
@@ -83,7 +105,7 @@ class TestReadOnly:
     def test_a_read_only_session_sends_only_read_only_commands(self, ftp_server):
         ftp = connect(ftp_server)
         ftp.nlst()
-        list(ftp.mlsd(A))
+        ftp.retrlines(f"LIST {A}", lambda line: None)
         ftp.voidcmd("TYPE I")  # listings switch to ASCII; SIZE needs binary
         ftp.size(f"{A}/flat.fits")
         download(ftp, f"{A}/flat.fits")
@@ -101,32 +123,35 @@ class TestReadOnly:
             f"SITE CHMOD 777 {A}/Light0001.fits",
         ],
     )
-    def test_changes_are_refused_and_flagged(self, ftp_server, image_root, command):
-        before = sorted(p.name for p in (image_root / A).iterdir())
+    def test_changes_are_refused_and_flagged(
+        self, ftp_server, origin_ftp_root, command
+    ):
+        before = sorted(p.name for p in (origin_ftp_root / A).iterdir())
         ftp = connect(ftp_server)
         with pytest.raises(ftplib.error_perm):
             ftp.sendcmd(command)
         ftp.quit()
-        assert sorted(p.name for p in (image_root / A).iterdir()) == before
+        assert sorted(p.name for p in (origin_ftp_root / A).iterdir()) == before
         assert [cmd for cmd, _ in ftp_server.unexpected_commands()] == [
             command.split()[0]
         ]
 
-    def test_uploads_are_refused(self, ftp_server, image_root):
+    def test_uploads_are_refused(self, ftp_server, origin_ftp_root):
         ftp = connect(ftp_server)
         with pytest.raises(ftplib.error_perm):
             ftp.storbinary(f"STOR {A}/new.fits", io.BytesIO(b"x" * 100))
         ftp.quit()
-        assert not (image_root / A / "new.fits").exists()
+        assert not (origin_ftp_root / A / "new.fits").exists()
         assert ("STOR", f"{A}/new.fits") in ftp_server.unexpected_commands()
 
 
 class TestFaults:
-    def test_dropout_then_resume_with_rest(self, make_ftp_server, image_root):
+    def test_dropout_then_resume_with_rest(self, make_ftp_server, origin_ftp_root):
         server = make_ftp_server(
-            image_root, faults=Faults(fail_after_bytes=3000, files="Light0002.fits")
+            origin_ftp_root,
+            faults=Faults(fail_after_bytes=3000, files="Light0002.fits"),
         )
-        whole = (image_root / A / "Light0002.fits").read_bytes()
+        whole = (origin_ftp_root / A / "Light0002.fits").read_bytes()
         assert len(whole) > 3000
 
         ftp = connect(server)
@@ -144,20 +169,20 @@ class TestFaults:
         ftp.quit()
         assert got + rest == whole
 
-    def test_only_matching_files_fail(self, make_ftp_server, image_root):
+    def test_only_matching_files_fail(self, make_ftp_server, origin_ftp_root):
         server = make_ftp_server(
-            image_root, faults=Faults(fail_after_bytes=10, files="Light0002.fits")
+            origin_ftp_root, faults=Faults(fail_after_bytes=10, files="Light0002.fits")
         )
         ftp = connect(server)
         assert (
             download(ftp, f"{A}/Light0001.fits")
-            == (image_root / A / "Light0001.fits").read_bytes()
+            == (origin_ftp_root / A / "Light0001.fits").read_bytes()
         )
         ftp.quit()
 
-    def test_fails_the_given_number_of_times(self, make_ftp_server, image_root):
+    def test_fails_the_given_number_of_times(self, make_ftp_server, origin_ftp_root):
         server = make_ftp_server(
-            image_root, faults=Faults(fail_after_bytes=1, files="*.json", times=2)
+            origin_ftp_root, faults=Faults(fail_after_bytes=1, files="*.json", times=2)
         )
         outcomes = []
         for _ in range(3):

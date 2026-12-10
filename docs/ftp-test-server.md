@@ -14,8 +14,10 @@ It serves a folder tree:
 
 - **read-only:** listing and downloading only; uploads, deletes, renames and new
   folders are refused;
-- **with anonymous login**, as the Origin is expected to use (anonymous FTP arrived in
-  firmware 1.2.5094, per Celestron's release notes);
+- **with anonymous login**, as the Origin uses (anonymous FTP arrived in firmware
+  1.2.5094, per Celestron's release notes);
+- **with the Origin's commands:** like the Origin, it doesn't offer `MLSD`, `MLST`
+  or `MFMT` (section "What the real Origin does" below);
 - **on this computer only** by default (address 127.0.0.1, which means "this
   computer"), so it is never exposed to the home network.
 
@@ -41,7 +43,9 @@ and it prints how many commands it received and any that would have changed some
 Two pytest fixtures in `tests/conftest.py`. A fixture is a piece of test setup that
 pytest creates for each test that asks for it by name, and cleans up afterwards:
 
-- `ftp_server`: a server for the small synthetic two-folder tree (`image_root`).
+- `ftp_server`: a server for `origin_ftp_root`, a small synthetic tree laid out like
+  the Origin's: two session folders in `Astrophotography/`, and a `Calibration/`
+  folder with a camera's folder of darks and biases.
 - `make_ftp_server(root, **options)`: a server for any folder, with options. All
   servers a test starts are stopped when it ends.
 
@@ -73,16 +77,133 @@ test tree either.
   of times per file, and then succeed. The client sees an error and keeps the bytes it
   got, so tests can check retries and resuming with `REST`.
 
-## What isn't known about the real Origin
+## What the real Origin does
 
-This server behaves like a standard FTP server. How the Origin's own FTP server
-behaves is still to be found out in Phase 2 (`PLAN.md` open items):
+Found in Phase 2 (task 3) with a small read-only Python script using `ftplib`, on an
+Origin whose lights were from firmware 1.4.6084 (December 2026). Other firmware may
+differ: check again when it changes.
 
-- the login it expects, and the folder the image tree starts from;
-- its listing format, and whether it supports `MLSD`, `SIZE`, `MDTM` and `REST`;
-- whether timestamps are UTC, local time, or missing;
-- how it behaves when the telescope goes to sleep mid-transfer.
+### Login and address
 
-When those answers are in, the test server should be changed to match the Origin
-where it differs (for example, turning off `MLSD` if the Origin lacks it), so the
-tests keep reflecting the real telescope.
+- **Anonymous login** works (`230 Login successful`), on the usual FTP port, 21.
+- The name **`origin.local`** finds the Origin on the network, so its numeric address
+  isn't needed. (A name ending in `.local` is looked up on the local network itself,
+  not on the internet.)
+- The welcome line is `220 Welcome to the Origin Astrophotography FTP service.` The
+  replies and listing look like those of *vsftpd*, a common Linux FTP server. That
+  is a guess from their wording, not something the Origin states.
+
+### Folders
+
+You log in at `/`, which holds two folders:
+
+```text
+/Astrophotography/<session folders>     the image tree origin2sl converts
+/Calibration/<camera>-<serial>/         the Origin's calibration library, per camera
+/Calibration/Collimation/, HotSpots/    pictures from the alignment tools
+```
+
+The image tree starts at **`/Astrophotography`**. Each session folder is the same
+as a FileZilla copy ([origin-data.md](origin-data.md) section 2).
+
+`/Calibration` is visible over FTP. Each camera that has been used has a folder
+named after its model and serial number (for example `Origin678C-…`). The folder
+holds many numbered `bias*.fits` and `dark*.fits` files with their `.json` files,
+and an `Original` subfolder; there is no `flat.fits`. Each session folder already
+has its own master dark and bias (probably copied from here; not checked), so
+origin2sl doesn't need this folder. **The FTP image source must start at `/Astrophotography`, not at `/`.**
+Started at `/`, the camera folders would look like broken session folders (many
+darks, no flat) and fail the run under D6 (one dark and one flat per folder).
+
+### Commands
+
+| Command | What it does | On the Origin |
+|---|---|---|
+| `LIST` | Lists a folder as text | Yes, Unix `ls -l` style (below) |
+| `NLST` | Lists names only | Yes |
+| `MLSD`, `MLST` | Lists in a standard machine-readable format | **No**: `500 Unknown command.` |
+| `SIZE` | A file's size in bytes | Yes, exact |
+| `MDTM` | A file's last-change time | Yes, in UTC (below) |
+| `REST` | Start the next download part-way into a file | Yes, and the result is byte-for-byte right |
+| `MFMT` | Sets a file's time (a change, so never used) | Not offered |
+
+`FEAT` (the list of extra commands a server offers) says: `EPRT`, `EPSV`, `MDTM`,
+`PASV`, `REST STREAM`, `SIZE`, `TVFS`, `UTF8`.
+
+Python's `ftplib` switches the connection to text (ASCII) mode for every listing,
+and some servers refuse `SIZE` in that mode. Send `TYPE I` (binary) again after
+listing.
+
+### Listing format
+
+```text
+drwxrwsr-x    4 1000     1001        12288 Aug 30 01:52 Astrophotography
+-rw-rw-r--    1 1000     1001     16819200 Aug 30 00:43 Light0001.fits
+drwxrwsr-x    2 1000     1001         4096 Mar 05  2025 Collimation
+```
+
+The columns are: type and permissions (`d` for a folder, `-` for a file), link
+count, owner, group, size in bytes, date, name. As usual for this format, a file
+changed in the last six months shows a time and no year, and an older one shows a
+year and no time. So `LIST` never gives a full date and time. Use `MDTM` when the
+exact time matters.
+
+### File times are UTC
+
+`MDTM`, and the times in `LIST`, are in **UTC** (the world time standard, the
+same everywhere), as the FTP standard says they should be. A light's `MDTM` is a
+few seconds after its `DATE-OBS` (the start of the exposure, in local time) once
+`TIMEZONE` is taken off. For example, `DATE-OBS` 20:43:43 with `TIMEZONE` -0400
+would give an `MDTM` time just after 00:43:43 UTC the next day.
+
+### Speed
+
+About **7 MB/s** over one connection: a light (16.8 MB) in about 2.5 s, a session
+of 31 files (521 MB) in about 75 s. A night of about 6 GB would take about 15
+minutes. This depends on the Wi-Fi.
+
+### The power button pressed mid-transfer
+
+A whole session folder was being downloaded when the Origin's power button was
+pressed, and the Origin was switched back on straight away.
+
+| Seconds after the press | What a client sees |
+|---|---|
+| 0 | Data stops arriving. **No error, and the connection isn't closed**: it just goes silent |
+| 20 | The client's own read time limit (20 s) gives up on the transfer |
+| up to about 35 | The name `origin.local` can't be found (`getaddrinfo failed`) |
+| about 35 to 55 | The Origin is back on the network but refuses connections: FTP isn't running yet |
+| about 75 | FTP works again. The download resumed with `REST` where it stopped |
+
+Every file arrived complete. The resumed light was byte-for-byte identical to a
+fresh full download of it.
+
+### What the FTP image source needs from this
+
+For task 4 ([phase2-tasks.md](phase2-tasks.md)):
+
+- Start at `/Astrophotography`.
+- List with `NLST` or `LIST`, never `MLSD`. Take sizes from `SIZE` and exact times
+  from `MDTM`.
+- Put a time limit on every read. A connection to an Origin that has gone away just
+  goes silent, so without a time limit the download would wait forever.
+- Treat "name not found" and "connection refused" as temporary while the Origin
+  restarts, and keep retrying for at least two minutes before reporting it offline.
+- Resume part-done files with `REST`.
+
+### Still not known
+
+- Whether the Origin goes to sleep on its own when idle, and if so whether FTP keeps
+  working while it sleeps.
+- Whether an idle FTP connection is dropped after a while.
+- Whether several connections at once are allowed, and whether they are faster.
+- Whether the address behind `origin.local` changes.
+
+### What the test server copies, and what it doesn't yet
+
+The test server now copies the Origin's commands: no `MLSD`, `MLST` or `MFMT`
+(`ORIGIN_LACKS` in `ftp_server.py`). The `ftp_server` fixture serves a tree laid out
+like the Origin's. It doesn't yet copy the **silent stall**: its `faults=` option
+ends a download with an error at once, while the Origin just stops sending. A
+"stall" fault, which keeps the connection open but sends nothing, would let task 4
+test its time limits.

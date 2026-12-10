@@ -23,9 +23,11 @@ jobs:
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+      # Every uv command names the version: without it, `uv run` would rebuild
+      # the environment for the version in .python-version (3.12).
       - name: Install dependencies
         run: uv sync --locked --python ${{ matrix.python-version }}
       - name: Run pytest
-        run: uv run pytest
+        run: uv run --python ${{ matrix.python-version }} pytest
       - name: Smoke-test the installed command
-        run: uv run origin2sl --version
+        run: uv run --python ${{ matrix.python-version }} origin2sl --version

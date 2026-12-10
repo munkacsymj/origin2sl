@@ -3,6 +3,11 @@ name: macOS weekly
 # macOS is a future target, and GitHub's macOS runners are often short of
 # capacity, so these tests run once a week instead of on every PR. They are
 # not required checks for merging. Run on demand from the Actions tab.
+#
+# The jobs use the Intel (x86_64) runner, macos-15-intel, because the arm64
+# pool behind macos-latest often has no free machine and the job is dropped
+# unrun. GitHub supports macos-15-intel until August 2027, its last Intel
+# image; switch back to macos-latest before then.
 on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
@@ -15,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
+        os: [macos-15-intel]
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7

@@ -150,7 +150,7 @@ def _summary(report: RunReport, output_root: Path, dry_run: bool) -> list[str]:
     if report.incomplete:
         lines.append(
             f"{len(report.incomplete)} lights look unfinished (still being "
-            "copied?); they will be tried again next run."
+            "copied or written?); they will be tried again next run."
         )
     if report.unusable:
         lines.append(

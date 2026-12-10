@@ -199,6 +199,23 @@ So a switched-off Origin may go silent or close the connection, and may take
 anywhere from about 75 s to several minutes to serve files again. The source now
 retries for 10 minutes.
 
+### A session being recorded
+
+A session folder was watched over FTP while the Origin recorded it
+([origin-data.md](origin-data.md), "While a session is recording"). The dark and
+flat are written first. Each light is written in place over a few seconds, so a
+light can be listed, even at 0 bytes, and downloaded before it is finished: 2 of
+33 were read short. `info.json` is there from the start and rewritten, so it can't
+be a "finished" signal.
+
+Neither the listing nor a file's size says a light is finished. The FITS file
+itself does: origin2sl checks that the header and every pixel are there
+(`fits_is_complete`) and skips a light that is cut short, to convert it on a later
+run. That check caught both short reads, so origin2sl doesn't copy sessions into a
+staging folder first (`PLAN.md`, Phase 2 item 4, has the proposal).
+`tests/test_ftp_source.py` tests lights cut short in the pixels, after the header
+only, and empty.
+
 ### What the FTP image source needs from this
 
 For task 4 ([phase2-tasks.md](phase2-tasks.md)):
@@ -212,6 +229,8 @@ For task 4 ([phase2-tasks.md](phase2-tasks.md)):
   temporary while the Origin restarts, and keep retrying for several minutes (the
   source uses 10) before reporting it offline.
 - Resume part-done files with `REST`.
+- Don't trust the listing to say a light is finished: check the downloaded FITS
+  file is complete, and leave a short one for a later run.
 
 ### Still not known
 

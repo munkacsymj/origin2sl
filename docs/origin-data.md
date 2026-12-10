@@ -55,6 +55,38 @@ from the same night (ISO 100). In this sample the three folders' dark and flat
 files are identical, but other Origin data has different calibration files in
 different folders, which is why each folder uses its own (D10).
 
+A light of the 678 camera is 16,819,200 bytes: a 5,760-byte header, then
+16,812,160 bytes of pixels (3856 × 2180, 2 bytes each), then 1,280 bytes of
+padding, because FITS files come in whole blocks of 2,880 bytes. origin2sl calls
+a file complete when its header and all its pixels are there
+(`fits_is_complete`); the padding doesn't count.
+
+### While a session is recording
+
+Watched on a real Origin by listing a session folder every 2 seconds over FTP, and
+downloading each new light at once and again 20 seconds later (December 2026,
+33 lights):
+
+- The **dark, bias, their `.json` and the flat are written first**, in the
+  session's first second, before the first light.
+- **Lights are written in place, over a few seconds.** A new light can be listed at
+  0 bytes, and a download that starts then gets a part-written file: 2 of the 33
+  were read short, by 3,840 bytes of pixels in one case and by 10.6 MB in the
+  other. Both were full size within about 10 s. The other 31 were complete when
+  first read, and no light ever changed after reaching full size.
+- **`info.json` is there from the start** and is rewritten during the session, so
+  it can't tell that a session has finished.
+- While recording, the folder also holds live-stack previews,
+  `StackedMaster0.jpg` to `StackedMaster4.jpg`, rewritten in turn. At the end,
+  `FinalStackedMaster.tiff` is written (it first appears at 8 bytes) and the
+  previews are deleted.
+
+So a session can be converted while it records. A light still being written is
+cut short, so origin2sl skips it without recording it ("lights look unfinished")
+and converts it on a later run. Every finished light is converted once (D11).
+Only a run in a session's very first second could catch the dark or flat being
+written. That folder would then be reported as cut short for that one run.
+
 ## 3. FITS headers of the lights
 
 Firmware 1.4.6084. Values are from `Light0001.fits` of the sample; the GPS position

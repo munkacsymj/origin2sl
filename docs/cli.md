@@ -74,11 +74,11 @@ origin2sl convert ftp://origin.local -o C:\Users\you\stars
   The first time you switch between them, the log may note that a folder's dark or
   flat looks different: the file times differ between a copy and the Origin. That
   note is harmless.
-- Run it after the Origin has finished recording. If a session is still being
-  recorded, lights not yet finished are skipped and picked up by the next run, but
-  if the Origin hasn't written the session's dark or flat yet, the folder is
-  reported as unusable (decision D6) until a later run. When the Origin writes
-  those files hasn't been checked yet.
+- It can run while the Origin is still recording. The Origin writes a session's
+  dark and flat first, then each light over a few seconds. A light caught while
+  being written is skipped ("lights look unfinished") and converted by the next
+  run; nothing is recorded for it until then
+  ([origin-data.md](origin-data.md), "While a session is recording").
 
 This was developed against the test FTP server
 ([ftp-test-server.md](ftp-test-server.md)), then tried on a real Origin: a
@@ -123,7 +123,7 @@ When a program finishes it returns a number, its exit status, which scripts can
 check:
 
 - `0`: every light was converted, found unusable, or done before. Lights that look
-  unfinished (still being copied) don't count as failures: they are tried again next
+  unfinished (still being copied or written) don't count as failures: they are tried again next
   run.
 - `1`: a light couldn't be converted, a session folder couldn't be used (a missing
   dark or flat: decision D6), the settings are wrong, or the Origin couldn't be

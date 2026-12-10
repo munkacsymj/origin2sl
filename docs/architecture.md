@@ -120,7 +120,8 @@ needs a different response:
 | Something that may go away (no network, settings, a header bandaid doesn't understand) | `FrameSkippedError` or `MetadataError` | Logs it, doesn't record it, so the next run tries again |
 | The whole session folder is unusable (no dark or flat, mismatched files) | `FolderError` or `CalibrationError` while preparing the folder | Skips the folder, carries on with the others, and makes the run fail at the end |
 
-A light that is still being copied is skipped and retried. A calibration error on
+A light that is still being copied, or still being written by a recording Origin,
+is skipped and retried. A calibration error on
 one light, or an unexpected error during its photometry (a bug, say), fails only
 that light: the error is logged, with a traceback for the unexpected kind, and the
 light is tried again next run. One bad light never stops the run.

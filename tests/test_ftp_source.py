@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import PurePosixPath
 
 import pytest
+from conftest import SHAPE
 
 from origin2sl import ftp_source
 from origin2sl.devtools.ftp_server import Faults
@@ -24,6 +25,9 @@ from origin2sl.sources import ROOT, LocalSource, SourceUnavailableError, walk
 
 SESSION = PurePosixPath("Target_2026-08-29_20-43-40")
 LIGHT = SESSION / "Light0002.fits"
+#: Where the synthetic lights' pixels end: one 2880-byte header block, then
+#: 16-bit pixels. The rest of the file is FITS padding.
+PIXELS_END = 2880 + SHAPE[0] * SHAPE[1] * 2
 
 
 @pytest.fixture
@@ -314,6 +318,48 @@ class TestConvertingOverFTP:
         # The same files copied by FileZilla: already converted (D11).
         copied = self.run(LocalSource(photos), tmp_path / "stars2", record)
         assert copied.converted == []
+
+    @pytest.mark.parametrize(
+        "written", ["all but the last pixel byte", "header only", "nothing"]
+    )
+    def test_a_light_still_being_written_is_left_for_the_next_run(
+        self, serve, photos, tmp_path, written
+    ):
+        # A recording Origin writes each light in place over a few seconds, so
+        # a download can catch it part-written: on a live session, 2 of 33
+        # lights were read short, one by only 5,120 bytes (docs/origin-data.md).
+        record = tmp_path / "record.sqlite"
+        output = tmp_path / "stars"
+        whole = (photos / LIGHT).read_bytes()
+        keep = {
+            "all but the last pixel byte": PIXELS_END - 1,
+            "header only": 2880,
+            "nothing": 0,
+        }
+        (photos / LIGHT).write_bytes(whole[: keep[written]])
+        with open_source(serve()) as source:
+            first = self.run(source, output, record)
+            assert first.incomplete == [LIGHT]
+            assert first.ok  # not a failure: it is tried again
+            assert not (output / LIGHT.with_suffix(".star")).exists()
+            with ConversionRecord(record, "test") as opened:
+                assert opened.lookup(f"Origin678C-test/{LIGHT}") is None
+            (photos / LIGHT).write_bytes(whole)  # the Origin finishes writing it
+            second = self.run(source, output, record)
+        assert second.converted == [LIGHT]
+        assert (output / LIGHT.with_suffix(".star")).read_text() == f"{LIGHT.name}\n"
+
+    @pytest.mark.filterwarnings("ignore:File may have been truncated")
+    def test_a_light_missing_only_padding_is_converted(self, serve, photos, tmp_path):
+        # FITS pads its last 2880-byte block after the final pixel. A file cut in
+        # that padding has every pixel, so it converts (astropy only warns).
+        whole = (photos / LIGHT).read_bytes()
+        assert len(whole) > PIXELS_END
+        (photos / LIGHT).write_bytes(whole[:PIXELS_END])
+        with open_source(serve()) as source:
+            report = self.run(source, tmp_path / "stars", tmp_path / "r.sqlite")
+        assert report.incomplete == []
+        assert LIGHT in report.converted
 
     def test_lost_contact_records_nothing_more(self, serve, tmp_path, monkeypatch):
         # Light0002 of the first session can never be downloaded.

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.12"
 
 [[package]]
@@ -86,8 +86,8 @@ wheels = [
 
 [[package]]
 name = "bandaid"
-version = "0.1.dev993+g67c74d177"
-source = { git = "https://github.com/munkacsymj/bandaid?rev=67c74d17746e348b8dc13bd4a264c802ea4a96e8#67c74d17746e348b8dc13bd4a264c802ea4a96e8" }
+version = "0.1.dev1019+g8d1ef884b"
+source = { git = "https://github.com/munkacsymj/bandaid?rev=8d1ef884b751aeccb85e26fa87c596066a987c10#8d1ef884b751aeccb85e26fa87c596066a987c10" }
 dependencies = [
     { name = "aavso-starlist-schema" },
     { name = "astropy" },
@@ -1071,7 +1071,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "astropy" },
-    { name = "bandaid", git = "https://github.com/munkacsymj/bandaid?rev=67c74d17746e348b8dc13bd4a264c802ea4a96e8" },
+    { name = "bandaid", git = "https://github.com/munkacsymj/bandaid?rev=8d1ef884b751aeccb85e26fa87c596066a987c10" },
     { name = "click" },
     { name = "numpy" },
 ]

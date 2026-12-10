@@ -212,7 +212,7 @@ Neither the listing nor a file's size says a light is finished. The FITS file
 itself does: origin2sl checks that the header and every pixel are there
 (`fits_is_complete`) and skips a light that is cut short, to convert it on a later
 run. That check caught both short reads, so origin2sl doesn't copy sessions into a
-staging folder first (`PLAN.md`, Phase 2 item 4, has the proposal).
+staging folder first (decision D12 in `PLAN.md`).
 `tests/test_ftp_source.py` tests lights cut short in the pixels, after the header
 only, and empty.
 

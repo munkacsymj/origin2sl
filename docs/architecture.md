@@ -75,11 +75,21 @@ Paths are relative to the image root, written with forward slashes on every
 operating system. Each file comes with its size and modification time
 (`FileInfo`).
 
-Today the only source is `LocalSource`: a folder on the computer, such as a
-FileZilla copy. **Phase 2's FTP source is a second class with the same five
-methods**, reading from the Origin with Python's `ftplib`. Because the rest of the
-code only uses those methods, it won't need to change. An image source only ever
-reads (D9).
+There are two sources:
+
+- `LocalSource` (`sources.py`): a folder on the computer, such as a FileZilla copy.
+- `FTPSource` (`ftp_source.py`, Phase 2): the Origin itself, read over Wi-Fi with
+  Python's `ftplib`. It lists with `LIST` and `MDTM` (the Origin has no `MLSD`) and
+  downloads each file into memory. A lost connection is retried, and a broken
+  download resumed with `REST`, for up to 10 minutes; after that it raises
+  `SourceUnavailableError`, which stops the run without recording anything more.
+  The command line picks it when `ORIGIN_ROOT` is an `ftp://` address
+  ([cli.md](cli.md)).
+
+The rest of the code only uses the five methods, so it didn't change for FTP. An
+image source only ever reads (D9). `FTPSource` also refuses, inside its FTP client,
+to send any command but logging in, moving between folders, listing and
+downloading.
 
 ## 4. The frame processor
 
@@ -110,7 +120,8 @@ needs a different response:
 | Something that may go away (no network, settings, a header bandaid doesn't understand) | `FrameSkippedError` or `MetadataError` | Logs it, doesn't record it, so the next run tries again |
 | The whole session folder is unusable (no dark or flat, mismatched files) | `FolderError` or `CalibrationError` while preparing the folder | Skips the folder, carries on with the others, and makes the run fail at the end |
 
-A light that is still being copied is skipped and retried. A calibration error on
+A light that is still being copied, or still being written by a recording Origin,
+is skipped and retried. A calibration error on
 one light, or an unexpected error during its photometry (a bug, say), fails only
 that light: the error is logged, with a traceback for the unexpected kind, and the
 light is tried again next run. One bad light never stops the run.
@@ -140,7 +151,9 @@ to bandaid's authors as a pull request (D4).
 The tests are in `tests/`, one file per module (`test_runner.py` for `runner.py`
 and so on). They use small synthetic images that `tests/conftest.py` builds in a
 temporary folder (`image_root`: two session folders with tiny lights, darks and
-flats), and fake frame processors instead of bandaid, so they need no telescope,
+flats; `origin_ftp_root`: the same kind of sessions laid out like the Origin's FTP
+server, under `Astrophotography/` and `Calibration/`, which the `ftp_server`
+fixture serves for the FTP tests), and fake frame processors instead of bandaid, so they need no telescope,
 no sample data and no network. `tests/test_bandaid.py` only checks that the fork is
 installed. Real photometry on the sample tree is run by hand.
 

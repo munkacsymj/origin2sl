@@ -23,8 +23,9 @@ rejects as duplicates.
 A problem with one folder or one frame is reported and the run goes on with
 the rest. A light the frame processor finds unusable (`FrameUnusableError`) is
 recorded as such and not tried again; one that failed for another reason is
-tried again next run. A light that is cut short (still being copied) is skipped without
-being recorded, so the next run picks it up.
+tried again next run. A light that is cut short (still being copied, or still
+being written by the Origin) is skipped without being recorded, so the next run
+picks it up.
 
 Photometry is not done here: the frame processor does it
 (`origin2sl.photometry.BandaidProcessor` in real runs). That keeps this module
@@ -187,7 +188,7 @@ class RunReport:
     since : datetime.date or None
         The cutoff used, if any.
     incomplete : list of PurePosixPath
-        Lights cut short (probably still being copied); tried again next run.
+        Lights cut short (still being copied or written); tried again next run.
     failed : list of tuple of (PurePosixPath, str)
         Lights that couldn't be converted, with the reason.
     folder_errors : list of str

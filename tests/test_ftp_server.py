@@ -216,6 +216,28 @@ class TestFaults:
             ftp.close()
         assert outcomes == ["failed", "failed", "ok"]
 
+    def test_stall_goes_silent_like_a_switched_off_origin(
+        self, make_ftp_server, origin_ftp_root
+    ):
+        server = make_ftp_server(
+            origin_ftp_root,
+            faults=Faults(
+                fail_after_bytes=1000, files="Light0001.fits", stall_seconds=2
+            ),
+        )
+        ftp = connect(server)
+        ftp.timeout = 0.5  # data connections
+        ftp.sock.settimeout(0.5)  # the control connection
+        # A timeout, not an error reply: the client gave up while the server was
+        # still silent. (Once the stall ends, the server replies with an error.)
+        with pytest.raises(TimeoutError):
+            download(ftp, f"{A}/Light0001.fits")
+        ftp.close()
+        time.sleep(2)  # the stall ends; the server answers again
+        ftp = connect(server)
+        assert download(ftp, f"{A}/info.json") == b"{}"
+        ftp.quit()
+
 
 class TestThrottle:
     def test_downloads_are_slowed(self, make_ftp_server, tmp_path):

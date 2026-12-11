@@ -151,7 +151,9 @@ to bandaid's authors as a pull request (D4).
 The tests are in `tests/`, one file per module (`test_runner.py` for `runner.py`
 and so on). They use small synthetic images that `tests/conftest.py` builds in a
 temporary folder (`image_root`: two session folders with tiny lights, darks and
-flats), and fake frame processors instead of bandaid, so they need no telescope,
+flats; `origin_ftp_root`: the same kind of sessions laid out like the Origin's FTP
+server, under `Astrophotography/` and `Calibration/`, which the `ftp_server`
+fixture serves for the FTP tests), and fake frame processors instead of bandaid, so they need no telescope,
 no sample data and no network. `tests/test_bandaid.py` only checks that the fork is
 installed. Real photometry on the sample tree is run by hand.
 

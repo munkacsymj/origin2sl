@@ -85,7 +85,10 @@ So a session can be converted while it records. A light still being written is
 cut short, so origin2sl skips it without recording it ("lights look unfinished")
 and converts it on a later run. Every finished light is converted once (D11).
 Only a run in a session's very first second could catch the dark or flat being
-written. That folder would then be reported as cut short for that one run.
+written, or not there yet. That run would report a folder error for it (the dark
+or flat is cut short, or D6: one dark and one flat per folder), skip the folder
+and end with a failure. Nothing is recorded, and the next run converts the folder
+normally.
 
 ## 3. FITS headers of the lights
 

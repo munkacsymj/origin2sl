@@ -43,7 +43,9 @@ if TYPE_CHECKING:
 
 #: FTP commands that only log in, look around, or download. Anything else
 #: (STOR, DELE, MKD, RNFR, SITE, ...) would change something on the Origin,
-#: which origin2sl must never do (D9).
+#: which origin2sl must never do (D9). MLSD and MLST are read-only, so they stay
+#: here, but the Origin lacks them (ORIGIN_LACKS): sending one gets a "500", not a
+#: D9 violation.
 READ_ONLY_COMMANDS = frozenset(
     {
         "USER", "PASS", "SYST", "FEAT", "OPTS", "HELP", "STAT", "NOOP", "QUIT",

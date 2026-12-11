@@ -16,6 +16,7 @@ from origin2sl.ftp_source import (
     DEFAULT_FOLDER,
     ForbiddenCommandError,
     FTPSource,
+    _duration,
     parse_ftp_url,
     parse_list_line,
     parse_mdtm,
@@ -252,6 +253,14 @@ class TestReadOnly:
 
 
 class TestParsing:
+    @pytest.mark.parametrize(
+        ("seconds", "expected"),
+        [(600, "10 min"), (120, "2 min"), (45, "45 s"), (10, "10 s"), (0.3, "0.3 s")],
+    )
+    def test_durations_read_well(self, seconds, expected):
+        # Short waits (only in tests) show a decimal, not "0 s".
+        assert _duration(seconds) == expected
+
     @pytest.mark.parametrize(
         ("url", "expected"),
         [

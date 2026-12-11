@@ -139,7 +139,9 @@ darks, no flat) and fail the run under D6 (one dark and one flat per folder).
 
 Python's `ftplib` switches the connection to text (ASCII) mode for every listing,
 and some servers refuse `SIZE` in that mode. Send `TYPE I` (binary) again after
-listing.
+listing. This is a precaution: the test server (pyftpdlib) refuses `SIZE` in ASCII
+mode, but the Origin was never asked, because the probe always switched to binary
+first.
 
 ### Listing format
 
@@ -158,10 +160,11 @@ exact time matters.
 ### File times are UTC
 
 `MDTM`, and the times in `LIST`, are in **UTC** (the world time standard, the
-same everywhere), as the FTP standard says they should be. A light's `MDTM` is a
-few seconds after its `DATE-OBS` (the start of the exposure, in local time) once
-`TIMEZONE` is taken off. For example, `DATE-OBS` 20:43:43 with `TIMEZONE` -0400
-would give an `MDTM` time just after 00:43:43 UTC the next day.
+same everywhere), as the FTP standard says they should be. A light is written
+when its exposure ends, so its `MDTM` is its exposure start (`DATE-OBS`, in local
+time, converted to UTC by taking off `TIMEZONE`) plus its exposure time plus about
+a second. For example, `DATE-OBS` 20:43:43 with `TIMEZONE` -0400 and a 10 s
+exposure would give an `MDTM` time of about 00:43:54 UTC the next day.
 
 ### Speed
 

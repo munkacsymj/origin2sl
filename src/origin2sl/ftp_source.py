@@ -118,10 +118,12 @@ class _ReadOnlyFTP(ftplib.FTP):
 
 
 def _duration(seconds: float) -> str:
-    """Write a duration for people: ``"10 min"``, ``"45 s"``."""
+    """Write a duration for people: ``"10 min"``, ``"45 s"``, ``"0.3 s"``."""
     if seconds >= 60:
         return f"{seconds / 60:.0f} min"
-    return f"{seconds:.0f} s"
+    if seconds >= 10:
+        return f"{seconds:.0f} s"
+    return f"{seconds:.1f} s"
 
 
 def parse_ftp_url(url: str) -> tuple[str, int, str]:

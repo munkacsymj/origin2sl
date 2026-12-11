@@ -95,6 +95,27 @@ class TestServing:
         with pytest.raises((ConnectionRefusedError, TimeoutError)):
             socket.create_connection((host, port), 1).close()
 
+    def test_two_servers_run_side_by_side(self, make_ftp_server, origin_ftp_root):
+        # A test may start a second server while the first is running (the
+        # Origin "coming back"). Sharing one pyftpdlib I/O loop, the first
+        # server's thread closed the second's new socket on Linux.
+        first = make_ftp_server(origin_ftp_root)
+        second = make_ftp_server(origin_ftp_root)
+        for server in (first, second):
+            ftp = connect(server)
+            assert ftp.nlst() == ["Astrophotography", "Calibration"]
+            ftp.quit()
+
+    def test_stopping_one_server_leaves_another_running(
+        self, make_ftp_server, origin_ftp_root
+    ):
+        first = make_ftp_server(origin_ftp_root)
+        second = make_ftp_server(origin_ftp_root)
+        first.stop()
+        ftp = connect(second)
+        assert ftp.nlst() == ["Astrophotography", "Calibration"]
+        ftp.quit()
+
     def test_url(self, ftp_server):
         assert ftp_server.url == f"ftp://127.0.0.1:{ftp_server.port}/"
 

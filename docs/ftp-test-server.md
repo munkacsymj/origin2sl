@@ -47,7 +47,10 @@ pytest creates for each test that asks for it by name, and cleans up afterwards:
   the Origin's: two session folders in `Astrophotography/`, and a `Calibration/`
   folder with a camera's folder of darks and biases.
 - `make_ftp_server(root, **options)`: a server for any folder, with options. All
-  servers a test starts are stopped when it ends.
+  servers a test starts are stopped when it ends. A test can run several at once,
+  for example to stand in for an Origin that comes back after being switched off:
+  each server has its own thread and its own pyftpdlib I/O loop, so starting or
+  stopping one doesn't touch the others.
 
 ```python
 def test_downloads_a_folder(ftp_server):

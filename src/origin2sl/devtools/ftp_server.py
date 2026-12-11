@@ -185,6 +185,7 @@ class OriginFTPServer:
             from pyftpdlib.authorizers import DummyAuthorizer
             from pyftpdlib.filesystems import AbstractedFS
             from pyftpdlib.handlers import FTPHandler, ThrottledDTPHandler
+            from pyftpdlib.ioloop import IOLoop
             from pyftpdlib.servers import FTPServer
         except ImportError as error:  # pragma: no cover
             msg = "the test FTP server needs pyftpdlib: run 'uv sync'"
@@ -235,7 +236,11 @@ class OriginFTPServer:
 
             _Handler.dtp_handler = _DTP
 
-        self._server = FTPServer((host, port), _Handler)
+        # Each server gets its own I/O loop. pyftpdlib's default is one loop
+        # shared by every server in the process, so the thread of one server
+        # would handle (and on Linux close) another server's sockets, and
+        # stopping one server would close them all.
+        self._server = FTPServer((host, port), _Handler, ioloop=IOLoop())
         self.host, self.port = self._server.socket.getsockname()[:2]
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None

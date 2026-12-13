@@ -64,6 +64,24 @@ a few hundred lights can take some time; one line per light shows the progress.
 To see what would happen without converting anything, add `--dry-run`. It lists the
 lights that would be converted and changes nothing.
 
+### Converting straight from the Origin, and keeping the raw files
+
+origin2sl can also read the images straight from the Origin over Wi-Fi, without
+FileZilla: use `ftp://origin.local` instead of the folder. To keep the raw files
+too, for example to free space on the Origin afterwards, add `--save-raw` and the
+folder to keep them in:
+
+```powershell
+uv run origin2sl convert ftp://origin.local -o C:\Users\you\stars --save-raw C:\Users\you\Origin
+```
+
+The folder then holds each session as on the Origin, like a FileZilla copy. Before
+deleting a session on the Origin (with the Origin's app; origin2sl never deletes
+anything there), check the summary: only lights converted in that run are saved,
+and a session listed under "weren't saved" isn't complete in the folder. Details:
+[cli.md](cli.md), "Saving the raw files". A raw session takes about 0.5 GB, so a
+night can take several GB.
+
 ### The first run on a computer
 
 On a computer that has never run origin2sl (its *conversion record* is empty),
@@ -108,6 +126,8 @@ What the lines mean:
 | `N lights couldn't be converted: ... They will be tried again next run.` | Something got in the way, such as no internet | Read the reason, fix it, run again |
 | `N session folders couldn't be used:` | A folder is missing its dark or flat, or its files don't match | See [troubleshooting.md](troubleshooting.md) section 2 |
 | `N session folders from before ... were left alone` | First run only: older nights skipped | Use `--since` if you want them |
+| `Saved N raw files under ...` | With `--save-raw`: N raw files were saved | Nothing |
+| `N raw files weren't saved, because a different file ...` | With `--save-raw`: a file with that name was already in the folder, and differs | Keep those sessions on the Origin; see [troubleshooting.md](troubleshooting.md) section 3 |
 
 If anything went wrong, the run ends with exit status 1 instead of 0
 ([cli.md](cli.md)), and the summary says what. Everything that happened, with times,

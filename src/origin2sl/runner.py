@@ -34,6 +34,11 @@ testable without bandaid or a network connection.
 A dry run (``dry_run=True``) does steps 1 and the first-run check only: it
 lists the lights that would be converted, and reads, writes and records
 nothing else.
+
+With ``save_raw_to``, every complete file the run reads for a conversion (the
+lights, dark, flat, bias and ``info.json``) is also saved there, in the
+Origin's layout (`origin2sl.raw_copy`, D14). A file that can't be saved stops
+the run before that light is converted or recorded.
 """
 
 from __future__ import annotations
@@ -67,6 +72,7 @@ from origin2sl.folders import (
     read_header_cards,
 )
 from origin2sl.metadata import MetadataError, SessionInfo
+from origin2sl.raw_copy import RawCopy
 from origin2sl.record import (
     CONVERTED,
     UNUSABLE,
@@ -195,6 +201,8 @@ class RunReport:
         Folders that couldn't be converted at all, with the reason.
     warnings : list of str
         Quiet warnings, one per folder and kind (D3).
+    raw : RawCopy or None
+        What was saved, when the run saves raw files (``save_raw_to``).
     """
 
     converted: list[PurePosixPath] = field(default_factory=list)
@@ -208,6 +216,7 @@ class RunReport:
     failed: list[tuple[PurePosixPath, str]] = field(default_factory=list)
     folder_errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    raw: RawCopy | None = None
 
     @property
     def ok(self) -> bool:
@@ -273,7 +282,11 @@ class _MastersCache:
         self._last: _LoadedMasters | None = None
 
     def load(
-        self, source: ImageSource, folder: SessionFolder, profile: CalibrationProfile
+        self,
+        source: ImageSource,
+        folder: SessionFolder,
+        profile: CalibrationProfile,
+        raw: RawCopy | None = None,
     ) -> _LoadedMasters:
         contents = {"dark": source.read_bytes(folder.dark.path)}
         contents["flat"] = source.read_bytes(folder.flat.path)
@@ -283,6 +296,10 @@ class _MastersCache:
             if not fits_is_complete(data):
                 msg = f"{folder.path}: the {role} frame is cut short"
                 raise FolderError(msg)
+        if raw is not None:
+            files = {"dark": folder.dark, "flat": folder.flat, "bias": folder.bias}
+            for role, data in contents.items():
+                raw.save(folder, files[role].name, data, files[role].mtime)
         checksums = {role: sha256(data) for role, data in contents.items()}
         calibration = CalibrationSet(
             dark=folder.dark, flat=folder.flat, bias=folder.bias, checksums=checksums
@@ -339,12 +356,17 @@ def _camera_id(source: ImageSource, folder: SessionFolder) -> str | None:
     raise _NotReadyError
 
 
-def _session_info(source: ImageSource, folder: SessionFolder) -> SessionInfo:
-    """Read the folder's ``info.json``; empty if it is missing."""
+def _session_info(
+    source: ImageSource, folder: SessionFolder, raw: RawCopy | None = None
+) -> SessionInfo:
+    """Read the folder's ``info.json`` (saving it too); empty if it is missing."""
     try:
-        return SessionInfo.from_json(source.read_bytes(folder.path / INFO_NAME))
+        data = source.read_bytes(folder.path / INFO_NAME)
     except (FileNotFoundError, NotADirectoryError):
         return SessionInfo()
+    if raw is not None:
+        raw.save(folder, INFO_NAME, data)
+    return SessionInfo.from_json(data)
 
 
 def _convert_folder(
@@ -358,6 +380,7 @@ def _convert_folder(
     report: RunReport,
     *,
     dry_run: bool = False,
+    raw: RawCopy | None = None,
 ) -> None:
     try:
         camera = _camera_id(source, folder)
@@ -397,8 +420,8 @@ def _convert_folder(
         return
 
     logger.info("%s: %d lights to convert", folder.path, len(todo))
-    loaded = cache.load(source, folder, profile)
-    session = _session_info(source, folder)
+    loaded = cache.load(source, folder, profile, raw)
+    session = _session_info(source, folder, raw)
     seen: set[str] = set()
     headers_checked = False
 
@@ -412,6 +435,8 @@ def _convert_folder(
             logger.warning("%s: cut short, will try again next run", light.path)
             report.incomplete.append(light.path)
             continue
+        if raw is not None:
+            raw.save(folder, light.name, data, light.mtime)
         pixels, header = _read_fits(data)
 
         if not headers_checked:
@@ -492,6 +517,7 @@ def convert_tree(
     since: date | None = None,
     today: date | None = None,
     dry_run: bool = False,
+    save_raw_to: str | Path | None = None,
 ) -> RunReport:
     """Convert every light under `source` that isn't done yet.
 
@@ -518,14 +544,25 @@ def convert_tree(
     dry_run : bool
         Only list the lights that would be converted (`RunReport.would_convert`);
         convert, write and record nothing.
+    save_raw_to : str or Path or None
+        Also save each complete file read for a conversion here, in the
+        Origin's layout (`origin2sl.raw_copy`). Nothing is saved in a dry run.
 
     Returns
     -------
     RunReport
         What was converted, skipped, cut short or failed.
+
+    Raises
+    ------
+    origin2sl.raw_copy.RawCopyError
+        If a raw file couldn't be saved. Lights converted before it are
+        recorded (and saved); the rest are left for the next run.
     """
     output_root = Path(output_root)
     report = RunReport()
+    if save_raw_to is not None and not dry_run:
+        report.raw = RawCopy(Path(save_raw_to))
     folders, errors = find_session_folders(source)
     for error in errors:
         logger.error("%s", error)
@@ -565,6 +602,7 @@ def convert_tree(
                     cache,
                     report,
                     dry_run=dry_run,
+                    raw=report.raw,
                 )
             except (FolderError, CalibrationError) as error:
                 message = str(error)

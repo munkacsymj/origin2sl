@@ -61,7 +61,8 @@ origin2sl convert ftp://origin.local -o C:\Users\you\stars
   be added for a test server (`ftp://127.0.0.1:2121`). The login is anonymous, so
   the address has no user name.
 - origin2sl only lists and downloads; it never changes anything on the Origin
-  (decision D9). Each light is downloaded into memory, converted, and not kept.
+  (decision D9). Each light is downloaded into memory, converted, and not kept,
+  unless you ask origin2sl to save the raw files (below).
 - If the connection is lost (the Origin switched off, Wi-Fi gone), origin2sl waits
   and tries again for up to 10 minutes, then resumes the download where it stopped.
   If the Origin doesn't come back, the run stops with "lost contact with
@@ -86,6 +87,48 @@ This was developed against the test FTP server
 after the power button was pressed mid-run, the next run converted exactly the
 lights that were left.
 
+#### Saving the raw files (`--save-raw`)
+
+To keep a copy of the raw files on this computer, for example to free space on the
+Origin afterwards, add `--save-raw` and a folder:
+
+```powershell
+origin2sl convert ftp://origin.local -o C:\Users\you\stars --save-raw C:\Users\you\Origin
+```
+
+- Each session's lights, dark, flat, bias and `info.json` are saved there, in the
+  same folders as on the Origin (`C:\Users\you\Origin\<session folder>\Light0001.fits`),
+  with the Origin's file times. Nothing is downloaded twice: the files are saved
+  from what origin2sl downloads to convert them (decision D14).
+- Only complete files are saved. A light still being written is saved, and
+  converted, by a later run.
+- A file already there is never overwritten. An identical one counts as saved. A
+  different one with the same name (such as an unfinished FileZilla copy) is kept,
+  and the summary lists it: keep that session on the Origin until you have checked
+  it. `info.json` is the exception: the Origin rewrites it while recording, so the
+  newest one replaces the saved one.
+- **Only lights converted in this run are saved.** A light converted in an earlier
+  run is never downloaded again (D11), so turning the option on later doesn't copy
+  older sessions. To keep everything, use `--save-raw` on every run, or copy older
+  sessions with FileZilla.
+- If a file can't be saved (the disk is full, say), the run stops: "couldn't save
+  …". That light is neither converted nor recorded; free some space and run the same
+  command again.
+- The saved folder is a complete copy that origin2sl can convert like a FileZilla
+  copy. Its lights are recognized as already converted, so no starlist is made
+  twice.
+- It only works with an `ftp://` address: the files in a folder are already on the
+  computer. origin2sl never deletes anything on the Origin; clearing space there is
+  done with the Origin's own app.
+- Not saved: the Origin's stacked picture (`FinalStackedMaster.tiff`, and the
+  `StackedMaster*.jpg` previews while recording) and the dark's own `dark*.json`.
+  origin2sl doesn't read them.
+
+Tried on a real Origin with two sessions (45 lights): 53 files saved (the lights,
+plus each session's dark, flat, bias and `info.json`), each the same size and time
+as on the Origin. A second run converted and saved nothing, and converting the
+saved folder converted nothing.
+
 | Option | What it does |
 |---|---|
 | `--since YYYY-MM-DD` | Convert only sessions that started on or after this date. Without it, a first run (empty conversion record) converts only the last 3 days ([conversion-record.md](conversion-record.md) section 4). |
@@ -93,6 +136,7 @@ lights that were left.
 | `--config FILE` | Use this settings file instead of the usual one. |
 | `--record FILE` | Use this conversion record. Otherwise the settings file's `record`, then the `ORIGIN2SL_RECORD` environment variable, then the default place. |
 | `--log-file FILE` | Append the log here instead of `OUTPUT/origin2sl.log`. |
+| `--save-raw FOLDER` | Also save the raw files read from the Origin in this folder, in the Origin's layout (above). Only with an `ftp://` address; nothing is saved in a dry run. |
 | `-v`, `--verbose` | Show every log message on screen, bandaid's included. |
 
 The run needs a network connection: bandaid downloads the part of the Gaia star
@@ -113,6 +157,10 @@ The .star files are under C:\Users\you\stars.
 Log: C:\Users\you\stars\origin2sl.log
 ```
 
+With `--save-raw`, the summary ends with how many raw files were saved, how many
+were already there, and any that weren't saved because a different file is in the
+way.
+
 The log file gets everything, with times, and each run is added to the end of it.
 `TooFewStarsError` and the like are bandaid's names for why a light failed.
 A *plate solution* is bandaid working out which part of the sky the light shows.
@@ -126,8 +174,9 @@ check:
   unfinished (still being copied or written) don't count as failures: they are tried again next
   run.
 - `1`: a light couldn't be converted, a session folder couldn't be used (a missing
-  dark or flat: decision D6), the settings are wrong, or the Origin couldn't be
-  reached over FTP. The summary says which.
+  dark or flat: decision D6), the settings are wrong, the Origin couldn't be
+  reached over FTP, or a raw file couldn't be saved (`--save-raw`). The summary
+  says which.
 - `2`: a mistake on the command line, such as a bad `--since` date.
 
 ### What happens to a light that fails

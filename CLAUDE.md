@@ -12,7 +12,7 @@ conversion record (SQLite) makes sure no light is ever converted twice.
 
 Overview and reading order for people: `start_here.md`. Code map: `docs/architecture.md`.
 Phase 2 tasks and their "done when" checks: `docs/phase2-tasks.md`. Workflow:
-`docs/developer-workflow.md`. Origin files and headers: `docs/origin-data.md`. Terms: `docs/glossary.md`. Plan, decision log (D1–D13), milestones and open items:
+`docs/developer-workflow.md`. Origin files and headers: `docs/origin-data.md`. Terms: `docs/glossary.md`. Plan, decision log (D1–D14), milestones and open items:
 `PLAN.md`.
 Original brief (background only; the plan wins where they differ):
 `docs/original-description.md`.
@@ -87,6 +87,7 @@ line length 88, `pathlib` over `os.path`.
 | `src/origin2sl/runner.py` | Drives a run: folders, record, calibration, photometry, output |
 | `src/origin2sl/sources.py` | Image-source layer: `LocalSource` (a folder), `walk` |
 | `src/origin2sl/ftp_source.py` | `FTPSource`: reads the Origin over FTP (`ftp://` address), retries and resumes |
+| `src/origin2sl/raw_copy.py` | `--save-raw`: saves the raw files a run downloads, in the Origin's layout (D14) |
 | `src/origin2sl/folders.py` | Session-folder checks and file classification (D6) |
 | `src/origin2sl/calibration.py` | Dark/flat/bias calibration and saturation (`docs/calibration.md`) |
 | `src/origin2sl/photometry.py` | bandaid calls (`prepare_batch`, `process_frame`), unusable-light errors |

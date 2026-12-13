@@ -50,6 +50,7 @@ read that first.
 | `cli.py` | The `origin2sl` command: `convert`, `init-config`, `paths`. Sets up logging and prints the summary | `main`, `convert`, `make_processor` |
 | `runner.py` | Runs a whole conversion, folder by folder. Decides what to skip, what to retry and what to record | `convert_tree`, `FrameJob`, `RunReport`, `CalibrationProfile`, `FrameSkippedError`, `FrameUnusableError` |
 | `sources.py` | The image-source layer: lists folders and reads files, wherever they are | `ImageSource`, `LocalSource`, `FileInfo` |
+| `raw_copy.py` | `--save-raw` (D14): saves each complete file a run reads in the Origin's layout; never overwrites | `RawCopy`, `RawCopyError` |
 | `folders.py` | Finds session folders and checks each has one dark and one flat (D6). Reads FITS headers cheaply and spots partly copied files | `find_session_folders`, `SessionFolder`, `FolderError`, `fits_is_complete` |
 | `calibration.py` | Builds the masters and calibrates a light; finds saturated and bad pixels | `build_masters`, `calibrate`, `check_calibration_headers`, `SaturationSettings` |
 | `photometry.py` | Hands each calibrated light to bandaid, in memory, and turns the result into `.star` text | `BandaidProcessor`, `unusable_error_types` |
@@ -133,6 +134,12 @@ Each `.star` file is written to a temporary name and then renamed
 file. The light is added to the conversion record only after its `.star` file
 exists. If a run stops between the two, the next run converts that one light
 again, overwriting the same file, so no duplicate is created.
+
+Raw files saved with `--save-raw` (`raw_copy.py`) are written the same way: to a
+temporary name, then renamed. They are saved before the light is converted, so a
+light is never recorded without its saved copy. If saving fails, `RawCopyError`
+stops the run; it isn't an `OSError`, so no folder- or frame-level handler catches
+it and carries on without saving.
 
 ## 7. bandaid and the fork
 

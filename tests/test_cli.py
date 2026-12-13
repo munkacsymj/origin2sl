@@ -276,6 +276,47 @@ class TestConvertOverFTP:
         assert result.exit_code == 2
         assert "anonymous" in result.output
 
+    def test_save_raw(self, make_ftp_server, origin_ftp_root, tmp_path, jobs):
+        server = make_ftp_server(origin_ftp_root)
+        out, raw = tmp_path / "stars", tmp_path / "raw"
+        result = invoke(
+            "convert", self.url(server), "-o", out, "--since", "2026-01-01",
+            "--save-raw", raw,
+        )  # fmt: skip
+        assert "Converted 4 lights." in result.output
+        assert f"Saved 14 raw files under {raw}." in result.output
+        session = "Target_2026-08-29_20-43-40"
+        assert (raw / session / "Light0001.fits").is_file()
+        assert f"saving raw files under {raw}" in (out / cli.LOG_NAME).read_text()
+        assert server.unexpected_commands() == []  # D9
+
+    def test_save_raw_needs_the_origin(self, image_root, tmp_path):
+        result = invoke(
+            "convert", image_root, "-o", tmp_path / "s", "--save-raw", tmp_path / "r"
+        )
+        assert result.exit_code == 2
+        assert "--save-raw only works when converting from the Origin" in (
+            result.output
+        )
+        assert not (tmp_path / "r").exists()
+
+    def test_save_raw_failure_stops_the_run(
+        self, make_ftp_server, origin_ftp_root, tmp_path, jobs
+    ):
+        server = make_ftp_server(origin_ftp_root)
+        raw = tmp_path / "raw"
+        raw.mkdir()
+        # A file stands where the first session's folder should be saved.
+        (raw / "Target_2026-08-29_20-43-40").write_text("in the way")
+        result = invoke(
+            "convert", self.url(server), "-o", tmp_path / "stars",
+            "--since", "2026-01-01", "--save-raw", raw,
+        )  # fmt: skip
+        assert result.exit_code == 1
+        assert "couldn't save" in result.output
+        assert "run the same command again" in result.output
+        assert "Traceback" not in result.output
+
     def test_lost_contact_stops_the_run_cleanly(
         self, make_ftp_server, origin_ftp_root, tmp_path, jobs, monkeypatch, user_files
     ):

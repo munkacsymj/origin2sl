@@ -77,7 +77,9 @@ Origin678C-0123456789abcdef0/V426_Ophiuchi_2026-08-29_20-43-40/Light0001.fits
   has no `CAMERA` keyword; those lights use `unknown-camera`.
 - **Not used:** the path under the image root, the output path, the file's size or
   modification time. Each of those changes when a night is re-copied or the image root is
-  chosen differently, which would cause duplicates.
+  chosen differently, which would cause duplicates. For the same reason, raw files
+  saved with `--save-raw` (D14) are recognized as converted if that folder is later
+  converted: the saved copy keeps the session folder names.
 
 Cameras can reportedly be swapped between telescopes. That doesn't matter here: the
 key needs to be unique per frame, not to name the telescope.

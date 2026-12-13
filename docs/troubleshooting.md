@@ -53,6 +53,8 @@ gets looked at instead of being calibrated wrongly.
 | `<folder>: can't read a light's header yet; next run` | The first light is still arriving | Let the copy finish; run again |
 | `<light>: not converted: …` with a network or download error | No internet, or a catalog server didn't answer | Check the connection; run again |
 | `couldn't prepare photometry from any of 5 …` | bandaid couldn't measure star sizes on the folder's first 5 good lights | Usually cloud at the start of the session. The folder is tried again next run; if it keeps failing, tell Mark |
+| `couldn't save <file> to <path>: …` (with `--save-raw`) | A raw file couldn't be written: usually the disk is full, or a file stands where a folder should be. The run stopped; that light wasn't converted or recorded | Free some space or fix the folder; run the same command again |
+| `<file>: not saved: a different file is already saved as …` (with `--save-raw`) | A file with that name is already in the save folder, but differs, such as an unfinished FileZilla copy. It is kept as it is; the light is still converted | Keep that session on the Origin. Check the saved file; if it is the broken one, delete it and save the session again (with FileZilla, for a light already converted) |
 | `<folder>: <N> lights were converted with other calibration files; not converted again` | The folder's dark, flat or bias changed since those lights were converted. They are not redone, so no duplicate starlists are made (D11) | Nothing. Tell Mark if the calibration files were changed on purpose |
 
 ## 4. Settings and metadata

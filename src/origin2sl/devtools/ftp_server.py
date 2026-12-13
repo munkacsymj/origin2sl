@@ -17,7 +17,8 @@ the server's permissions as well.
 It can also make life harder, to test how the FTP source copes:
 
 - ``throttle``: limit download speed in bytes per second, like slow Wi-Fi;
-- ``faults``: make downloads fail partway through, like a Wi-Fi dropout.
+- ``faults``: make downloads fail partway through, like a Wi-Fi dropout, at
+  once or after going silent (``stall_seconds``), like an Origin switched off.
 
 It copies what Phase 2 found on a real Origin (``docs/ftp-test-server.md``):
 anonymous login, a Unix-style ``LIST``, ``SIZE``, ``MDTM`` in UTC and
@@ -32,6 +33,7 @@ import logging
 import signal
 import sys
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -41,7 +43,9 @@ if TYPE_CHECKING:
 
 #: FTP commands that only log in, look around, or download. Anything else
 #: (STOR, DELE, MKD, RNFR, SITE, ...) would change something on the Origin,
-#: which origin2sl must never do (D9).
+#: which origin2sl must never do (D9). MLSD and MLST are read-only, so they stay
+#: here, but the Origin lacks them (ORIGIN_LACKS): sending one gets a "500", not a
+#: D9 violation.
 READ_ONLY_COMMANDS = frozenset(
     {
         "USER", "PASS", "SYST", "FEAT", "OPTS", "HELP", "STAT", "NOOP", "QUIT",
@@ -79,11 +83,17 @@ class Faults:
     times : int
         How many downloads of each matching file fail before one succeeds.
         Lets a test check that a retry works.
+    stall_seconds : float
+        If above 0, the server goes silent for this long before the download
+        fails, like an Origin switched off mid-transfer: no error, no closed
+        connection, nothing at all. The whole server freezes, so new
+        connections get no answer either until it ends.
     """
 
     fail_after_bytes: int
     files: str = "*"
     times: int = 1
+    stall_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         """Set up the per-file failure counts."""
@@ -105,14 +115,18 @@ class Faults:
 class _FailingFile:
     """A file wrapper whose reads fail after a number of bytes."""
 
-    def __init__(self, handle: Any, limit: int) -> None:
+    def __init__(self, handle: Any, limit: int, stall_seconds: float = 0.0) -> None:
         self._handle = handle
         self._left = limit
+        self._stall = stall_seconds
         self.name = handle.name
         self.closed = False
 
     def read(self, size: int = -1) -> bytes:
         if self._left <= 0:
+            if self._stall > 0:
+                # Blocks the server's only thread: everything goes quiet.
+                time.sleep(self._stall)
             msg = "simulated Wi-Fi dropout"
             raise SimulatedDropoutError(msg)
         if size < 0 or size > self._left:
@@ -196,7 +210,9 @@ class OriginFTPServer:
                 if faults is not None and "r" in mode:
                     relative = Path(filename).resolve().relative_to(server.root)
                     if faults.should_fail(relative.as_posix()):
-                        return _FailingFile(handle, faults.fail_after_bytes)
+                        return _FailingFile(
+                            handle, faults.fail_after_bytes, faults.stall_seconds
+                        )
                 return handle
 
         class _Handler(FTPHandler):

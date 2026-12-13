@@ -79,6 +79,10 @@ test tree either.
   of matching files (a glob on the file name) fail after `N` bytes, the given number
   of times per file, and then succeed. The client sees an error and keeps the bytes it
   got, so tests can check retries and resuming with `REST`.
+- Adding `stall_seconds=S` makes the failure silent first, like an Origin switched
+  off mid-transfer: the whole server freezes for `S` seconds, sending nothing and
+  answering no one, and then the download fails. A client only notices through its
+  own time limit, which is what this tests.
 
 ## What the real Origin does
 
@@ -135,7 +139,9 @@ darks, no flat) and fail the run under D6 (one dark and one flat per folder).
 
 Python's `ftplib` switches the connection to text (ASCII) mode for every listing,
 and some servers refuse `SIZE` in that mode. Send `TYPE I` (binary) again after
-listing.
+listing. This is a precaution: the test server (pyftpdlib) refuses `SIZE` in ASCII
+mode, but the Origin was never asked, because the probe always switched to binary
+first.
 
 ### Listing format
 
@@ -154,10 +160,11 @@ exact time matters.
 ### File times are UTC
 
 `MDTM`, and the times in `LIST`, are in **UTC** (the world time standard, the
-same everywhere), as the FTP standard says they should be. A light's `MDTM` is a
-few seconds after its `DATE-OBS` (the start of the exposure, in local time) once
-`TIMEZONE` is taken off. For example, `DATE-OBS` 20:43:43 with `TIMEZONE` -0400
-would give an `MDTM` time just after 00:43:43 UTC the next day.
+same everywhere), as the FTP standard says they should be. A light is written
+when its exposure ends, so its `MDTM` is its exposure start (`DATE-OBS`, in local
+time, converted to UTC by taking off `TIMEZONE`) plus its exposure time plus about
+a second. For example, `DATE-OBS` 20:43:43 with `TIMEZONE` -0400 and a 10 s
+exposure would give an `MDTM` time of about 00:43:54 UTC the next day.
 
 ### Speed
 
@@ -181,6 +188,40 @@ pressed, and the Origin was switched back on straight away.
 Every file arrived complete. The resumed light was byte-for-byte identical to a
 fresh full download of it.
 
+A second try, two days later, during a conversion with origin2sl's own FTP source
+(`origin2sl convert ftp://...`), went differently:
+
+- The Origin **closed the connection** ("connection forcibly closed by the remote
+  host") rather than going silent.
+- `origin.local` still couldn't be found **more than 3 minutes** after the press,
+  although the Origin had been switched back on. Whether the Origin was slow to
+  restart or the Wi-Fi was slow to reconnect isn't known.
+- The source, which then retried for 3 minutes, stopped with "lost contact". The 9
+  lights converted before the press were recorded; nothing else was. Run again once
+  the Origin was back, it converted exactly the 21 remaining lights: 30 `.star`
+  files, each light recorded once.
+
+So a switched-off Origin may go silent or close the connection, and may take
+anywhere from about 75 s to several minutes to serve files again. The source now
+retries for 10 minutes.
+
+### A session being recorded
+
+A session folder was watched over FTP while the Origin recorded it
+([origin-data.md](origin-data.md), "While a session is recording"). The dark and
+flat are written first. Each light is written in place over a few seconds, so a
+light can be listed, even at 0 bytes, and downloaded before it is finished: 2 of
+33 were read short. `info.json` is there from the start and rewritten, so it can't
+be a "finished" signal.
+
+Neither the listing nor a file's size says a light is finished. The FITS file
+itself does: origin2sl checks that the header and every pixel are there
+(`fits_is_complete`) and skips a light that is cut short, to convert it on a later
+run. That check caught both short reads, so origin2sl doesn't copy sessions into a
+staging folder first (decision D12 in `PLAN.md`).
+`tests/test_ftp_source.py` tests lights cut short in the pixels, after the header
+only, and empty.
+
 ### What the FTP image source needs from this
 
 For task 4 ([phase2-tasks.md](phase2-tasks.md)):
@@ -188,11 +229,14 @@ For task 4 ([phase2-tasks.md](phase2-tasks.md)):
 - Start at `/Astrophotography`.
 - List with `NLST` or `LIST`, never `MLSD`. Take sizes from `SIZE` and exact times
   from `MDTM`.
-- Put a time limit on every read. A connection to an Origin that has gone away just
-  goes silent, so without a time limit the download would wait forever.
-- Treat "name not found" and "connection refused" as temporary while the Origin
-  restarts, and keep retrying for at least two minutes before reporting it offline.
+- Put a time limit on every read. A connection to an Origin that has gone away may
+  just go silent, so without a time limit the download would wait forever.
+- Treat "name not found", "connection refused" and "connection closed" as
+  temporary while the Origin restarts, and keep retrying for several minutes (the
+  source uses 10) before reporting it offline.
 - Resume part-done files with `REST`.
+- Don't trust the listing to say a light is finished: check the downloaded FITS
+  file is complete, and leave a short one for a later run.
 
 ### Still not known
 
@@ -206,7 +250,10 @@ For task 4 ([phase2-tasks.md](phase2-tasks.md)):
 
 The test server now copies the Origin's commands: no `MLSD`, `MLST` or `MFMT`
 (`ORIGIN_LACKS` in `ftp_server.py`). The `ftp_server` fixture serves a tree laid out
-like the Origin's. It doesn't yet copy the **silent stall**: its `faults=` option
-ends a download with an error at once, while the Origin just stops sending. A
-"stall" fault, which keeps the connection open but sends nothing, would let task 4
-test its time limits.
+like the Origin's. `Faults(stall_seconds=...)` copies the silent stall of an
+Origin switched off mid-transfer. The FTP image source (`ftp_source.py`) is tested
+against all of these in `tests/test_ftp_source.py`.
+
+It doesn't copy the Origin disappearing from the network and refusing connections
+while it restarts. The source treats those as "try again", like a timeout, and a
+test stops the server outright to check that the source gives up in the end.

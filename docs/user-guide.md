@@ -104,7 +104,7 @@ What the lines mean:
 | `Converted N lights.` | N new `.star` files were written | Nothing |
 | `N lights were converted in earlier runs.` | Already done; skipped | Nothing |
 | `N lights were unusable ...` | Those lights can't give a starlist, usually because of cloud. They are remembered and never tried again | Nothing, unless a whole clear night is unusable: then see [troubleshooting.md](troubleshooting.md) |
-| `N lights look unfinished (still being copied?)` | Those files are shorter than they should be | Let the copy finish and run again |
+| `N lights look unfinished (still being copied or written?)` | Those files are shorter than they should be: still being copied, or, when reading straight from the Origin, still being written by it | Let the copy or the session finish and run again |
 | `N lights couldn't be converted: ... They will be tried again next run.` | Something got in the way, such as no internet | Read the reason, fix it, run again |
 | `N session folders couldn't be used:` | A folder is missing its dark or flat, or its files don't match | See [troubleshooting.md](troubleshooting.md) section 2 |
 | `N session folders from before ... were left alone` | First run only: older nights skipped | Use `--since` if you want them |

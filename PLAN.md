@@ -43,6 +43,8 @@ finishes the next time it is started.
 | D9 | origin2sl **never changes anything on the Origin**. The FTP source may only list and download; it never deletes, renames, uploads or creates folders, and a test enforces this. | 2026-11-30 |
 | D10 | Calibration is **per folder**: each folder's lights use that folder's own dark and flat. | 2026-11-30 |
 | D11 | The conversion record exists to **prevent duplicate starlists** (the AAVSO pipeline rejects them, but they waste the observer's time). A light is converted **at most once, ever**. Key: camera ID + session folder name + light name. One record per user (location: `--record`/config, `ORIGIN2SL_RECORD`, or a platform default), never pruned for now. A first run (empty record) converts only the last 3 days unless `--since` is given. See `docs/conversion-record.md`. | 2026-11-30 |
+| D12 | **No staging folder** for the FTP source. The Origin writes each light in place over a few seconds, so a download can catch one part-written. The FITS completeness check (`fits_is_complete`: the header and every pixel present) catches it; the light is skipped without being recorded and converted by a later run. Watching a live session showed the dark and flat are written first and 2 of 33 lights were read short, both caught (`docs/origin-data.md`, "While a session is recording"). Replaces the staging folder (`<name>.partial/`) planned for Phase 2 item 4. Agreed with Mark. | 2026-12-09 |
+| D13 | The FTP source **keeps no raw frames**: each light is downloaded into memory, converted and discarded. Only the `.star` files and the conversion record are saved, so there is no local working area. Agreed with Mark. | 2026-12-09 |
 
 ## What the sample data shows (2026-11-30)
 
@@ -124,13 +126,13 @@ Milestones, roughly in order:
 
 1. **Onboarding:** install from the guide, then reproduce the Phase 1 results on a subset of the sample data **before** working with the telescope's own data.
 2. **Real telescope data, the FileZilla way:** copy a few nights with FileZilla and run origin2sl on the copies. Turn every loud error and firmware difference into a GitHub issue or PR. This is the first useful release for the observer.
-3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full listing of the Origin's FTP folders. *In progress:* the FTP server's login, folders, commands, file times, speed and behavior after a power-off are answered, and the test FTP server matches them (`docs/ftp-test-server.md`); the remaining open questions are under Open items.
-4. **FTP image source:** read directly from the Origin's FTP server, using `ftplib` from Python's standard library.
+3. **FTP reconnaissance:** answer the FTP questions under Open items, record the telescope's firmware version and camera, and capture a full listing of the Origin's FTP folders. The full listing is kept privately, outside the repo, because it holds the camera's serial number and the repo is public. *In progress:* the FTP server's login, folders, commands, file times, speed and behavior after a power-off are answered, and the test FTP server matches them (`docs/ftp-test-server.md`); the remaining open questions are under Open items.
+4. **FTP image source:** read directly from the Origin's FTP server, using `ftplib` from Python's standard library. *In progress:* `FTPSource` (`ftp_source.py`) and `origin2sl convert ftp://origin.local` work against the test FTP server, with retries, `REST` resume and the D9 guard. Tried on the Origin: a 30-light session converted straight from it, a second run converted nothing, and after a power-button press mid-run the next run converted exactly the remaining lights. No staging folder (D12) and no raw frames kept (D13). Still to try on real data: a FileZilla copy of a night converted over FTP is recognized as already converted.
    - Developed and tested against the local FTP test server first, then against the Origin.
    - List and download only (D9), with a test that fails if any other FTP command is sent.
    - Survives Wi-Fi dropouts: retries, and resumes a frame or a night that was interrupted.
-   - Downloads each frame to a local working area, and decides whether raw frames are kept or discarded after conversion (Open items).
-   - Owns the replication, so it knows when a folder is complete: download into a staging folder (e.g. `<name>.partial/`) and rename it once every file listed on the Origin has arrived at the right size. The converter only sees finished folders. (`info.json` can't serve as the signal: it may arrive first, and `stackedDepth` isn't the light count — 35 vs 36 lights in the 2024 folder.)
+   - Downloads each light into memory and keeps no raw frames after conversion (D13).
+   - No staging folder: a light still being written on the Origin is skipped unrecorded by the FITS completeness check and converted by a later run (D12). (Nothing on the Origin says a session is finished: `info.json` is there from the start and rewritten, and `stackedDepth` isn't the light count — 35 vs 36 lights in the 2024 folder.)
 5. **Thin GUI** (D2): connecting to the Origin, site confirmation, progress, warnings.
 6. **Robustness:** large nights, interrupted runs, the Origin going to sleep mid-transfer.
 7. **Packaging:** possibly a one-click install for other observers.
@@ -196,12 +198,12 @@ Needs 3a's spec and staging for the end-to-end work. Work against the draft spec
 
 - **FTP questions for Phase 2** (answers from task 3, 2026-12-08; details in `docs/ftp-test-server.md`, "What the real Origin does"):
   - What login does the Origin's FTP server use? **Answered: anonymous**, port 21.
-  - How is the Origin's IP address found, and does it change? **Partly answered:** the name `origin.local` works, so the address isn't needed. Whether the address behind it changes is still open. Does the Origin need to be switched on and awake for FTP to work? **Partly answered:** pressing the power button mid-transfer stops the data at once and silently. After switching back on, FTP works again after about 75 s, and downloads resume correctly with `REST`. Whether it sleeps by itself when idle, and what FTP does then, is still open.
+  - How is the Origin's IP address found, and does it change? **Partly answered:** the name `origin.local` works, so the address isn't needed. Whether the address behind it changes is still open. Does the Origin need to be switched on and awake for FTP to work? **Partly answered:** pressing the power button mid-transfer stops the data at once and silently. After switching back on, FTP has come back after about 75 s in one test and more than 3 minutes in another, so the FTP source retries for 10 minutes; downloads resume correctly with `REST`. Whether it sleeps by itself when idle, and what FTP does then, is still open.
   - Is the calibration folder visible over FTP? **Answered: yes**, as `/Calibration`, with one folder per camera. origin2sl doesn't need it, and the FTP source must not walk it (its camera folders would fail D6).
   - What folder does the image tree start from on the FTP server? **Answered: `/Astrophotography`.**
   - About how long does a night's images take to transfer? **Answered: about 7 MB/s** on one connection, so about 15 minutes for a 6 GB night.
   - Also found: no `MLSD`; `SIZE`, `MDTM` and `REST` work; file times are UTC. The test FTP server now matches.
-  - Are the raw frames kept on the computer after copying, or deleted? That decides whether origin2sl keeps or discards raw frames.
+  - Are the raw frames kept on the computer after copying, or deleted? **Decided (D13):** origin2sl's FTP source keeps none. A FileZilla copy stays the observer's own business.
   - Does FileZilla keep the files' original timestamps?
 - A real Origin data set whose folders have different calibration files, to test per-folder calibration (D10).
 - Whether bias level depends on ISO. This decides how much the D3 mismatch matters.

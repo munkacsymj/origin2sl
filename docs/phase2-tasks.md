@@ -98,12 +98,12 @@ for example `origin2sl convert ftp://origin.local/... -o ...` (to agree with Mar
   `unexpected_commands() == []`: it only ever lists and downloads (D9).
 - It survives a dropped connection (the test server's `faults=` option): it
   retries, and resumes a file part-way where the server allows (`REST`).
-- A folder still being written on the Origin is not converted half-done. The
-  source downloads each folder into a staging folder (such as `<name>.partial`) and
-  only offers it once every file has arrived at its full size. (`info.json` can't
-  be the signal; [PLAN.md](../PLAN.md) Phase 2 item 4.)
-- Downloaded files go to a local working area, and whether raw frames are kept or
-  deleted afterwards follows the answer from task 3.
+- A light still being written on the Origin is not converted half-done: it is
+  skipped, not recorded, and converted by a later run. Tested over FTP and seen on
+  a live session. There is no staging folder (decision D12 in
+  [PLAN.md](../PLAN.md)).
+- Raw frames aren't kept: each light is downloaded into memory and discarded after
+  conversion (D13).
 - A real night converts straight from the Origin, and a second run converts
   nothing. The same night copied by FileZilla is recognized as already converted.
 

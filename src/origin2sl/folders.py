@@ -215,7 +215,8 @@ def read_header_cards(data: bytes) -> tuple[dict[str, str], int] | None:
 def fits_is_complete(data: bytes) -> bool:
     """Tell whether a FITS file's primary HDU is all there.
 
-    A file still being copied (by FileZilla, say) is cut short. This reads the
+    A file still being copied (by FileZilla, say), or still being written by a
+    recording Origin, is cut short. This reads the
     header cards up to ``END`` and checks the file is long enough for the
     header plus the data the header describes.
 

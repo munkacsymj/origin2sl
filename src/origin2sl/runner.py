@@ -65,6 +65,7 @@ from origin2sl.calibration import (
     check_calibration_headers,
 )
 from origin2sl.folders import (
+    INFO_NAME,
     FolderError,
     SessionFolder,
     find_session_folders,
@@ -96,9 +97,6 @@ FIRST_RUN_DAYS = 3
 #: a few 2880-byte blocks.
 HEADER_READ = 2880 * 10
 PARTIAL_SUFFIX = ".partial"
-
-#: The session file the Origin writes in each folder (time zone, GPS).
-INFO_NAME = "info.json"
 
 
 class FrameSkippedError(Exception):
@@ -365,7 +363,7 @@ def _session_info(
     except (FileNotFoundError, NotADirectoryError):
         return SessionInfo()
     if raw is not None:
-        raw.save(folder, INFO_NAME, data)
+        raw.save(folder, INFO_NAME, data, folder.info.mtime if folder.info else None)
     return SessionInfo.from_json(data)
 
 

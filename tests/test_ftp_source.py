@@ -1,5 +1,6 @@
 """The FTP image source, against the local test FTP server (Phase 2, task 4)."""
 
+import os
 import socket
 import time
 from datetime import date
@@ -337,17 +338,22 @@ class TestConvertingOverFTP:
         # and still only list and download commands are sent (the fixture checks).
         record = tmp_path / "record.sqlite"
         raw = tmp_path / "raw"
+        recorded = time.time() - 30 * 86400  # files from a month ago
+        for path in (photos / SESSION).iterdir():
+            os.utime(path, (recorded, recorded))
         with open_source(serve()) as source:
             report = self.run(source, tmp_path / "stars", record, save_raw_to=raw)
         assert len(report.converted) == 6
         saved = sorted(p.relative_to(raw).as_posix() for p in raw.rglob("*.*"))
         lights = sorted(p.relative_to(photos).as_posix() for p in photos.rglob("L*"))
         assert set(lights) <= set(saved)
+        assert f"{SESSION}/info.json" in saved
         for name in saved:
             assert (raw / name).read_bytes() == (photos / name).read_bytes()
-        light = raw / SESSION / "Light0001.fits"
-        mdtm = (photos / SESSION / "Light0001.fits").stat().st_mtime
-        assert abs(light.stat().st_mtime - mdtm) < 1  # MDTM is to the second
+            if name.startswith(f"{SESSION}/"):
+                # The Origin's file time, info.json too (MDTM is to the second).
+                origin_time = (photos / name).stat().st_mtime
+                assert abs((raw / name).stat().st_mtime - origin_time) < 1, name
         # The saved copy converts nothing a second time (D11).
         again = self.run(LocalSource(raw), tmp_path / "stars2", record)
         assert again.converted == []

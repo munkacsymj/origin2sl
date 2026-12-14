@@ -17,7 +17,9 @@ on its own:
 | Measure the stars and make the starlist text | `photometry.py` (calls bandaid), `metadata.py`, `config.py` | [metadata.md](metadata.md) |
 | Remember what was done | `record.py` | [conversion-record.md](conversion-record.md) |
 
-`runner.py` ties them together, and `cli.py` is the command line on top.
+`runner.py` ties them together, and `cli.py` is the command line on top. `gui.py`
+is a window on top of the same code: both run conversions through
+`cli.run_conversion`.
 
 ```text
 cli.py  (origin2sl convert)
@@ -38,6 +40,8 @@ for each session folder:
                 metadata.frame_metadata + bandaid → .star text
            → write the .star file (temp name, then rename)
            → record.add
+     then call progress(light), if the caller asked (the GUI's progress bar);
+     before each light, ask should_stop(), if given (the GUI's Stop button)
 ```
 
 ## 2. The modules
@@ -47,7 +51,8 @@ read that first.
 
 | Module | What it does | Main names |
 |---|---|---|
-| `cli.py` | The `origin2sl` command: `convert`, `init-config`, `paths`. Sets up logging and prints the summary | `main`, `convert`, `make_processor` |
+| `cli.py` | The `origin2sl` command: `convert`, `gui`, `init-config`, `paths`. Sets up logging, runs a conversion (shared with the GUI) and makes the summary | `main`, `convert`, `run_conversion`, `summary_lines`, `make_processor` |
+| `gui.py` | The window (`tkinter`): runs a conversion in a background thread (`Job`), which sends the window its messages, progress and summary; Stop asks the run to stop before its next light | `Window`, `Job`, `WindowSettings` |
 | `runner.py` | Runs a whole conversion, folder by folder. Decides what to skip, what to retry and what to record | `convert_tree`, `FrameJob`, `RunReport`, `CalibrationProfile`, `FrameSkippedError`, `FrameUnusableError` |
 | `sources.py` | The image-source layer: lists folders and reads files, wherever they are | `ImageSource`, `LocalSource`, `FileInfo` |
 | `raw_copy.py` | `--save-raw` (D14): saves each complete file a run reads in the Origin's layout; never overwrites | `RawCopy`, `RawCopyError` |

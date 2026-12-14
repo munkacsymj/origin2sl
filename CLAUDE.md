@@ -68,6 +68,7 @@ uv run pytest            # all tests (fast; synthetic data, no network)
 uv run ruff check        # lint (CI fails on any finding)
 uv run ruff format       # format (CI checks it)
 uv run origin2sl --help  # the program
+uv run origin2sl gui     # the window (tkinter)
 uv run python -m origin2sl.devtools.ftp_server <folder> --port 2121   # test FTP server
 ```
 
@@ -83,7 +84,8 @@ line length 88, `pathlib` over `os.path`.
 
 | Path | What |
 |---|---|
-| `src/origin2sl/cli.py` | Command line: `convert`, `init-config`, `paths` (`docs/cli.md`) |
+| `src/origin2sl/cli.py` | Command line: `convert`, `gui`, `init-config`, `paths` (`docs/cli.md`); `run_conversion` is shared with the GUI |
+| `src/origin2sl/gui.py` | The window (`tkinter`): `Window`, and `Job`, which runs a conversion in a background thread (`docs/cli.md` section 3) |
 | `src/origin2sl/runner.py` | Drives a run: folders, record, calibration, photometry, output |
 | `src/origin2sl/sources.py` | Image-source layer: `LocalSource` (a folder), `walk` |
 | `src/origin2sl/ftp_source.py` | `FTPSource`: reads the Origin over FTP (`ftp://` address), retries and resumes |

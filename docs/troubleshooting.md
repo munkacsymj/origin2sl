@@ -83,6 +83,15 @@ gets looked at instead of being calibrated wrongly.
 | `dark scaled from ISO 500 to ISO 100` in the log | A note, not an error: the dark was taken at a different ISO, and origin2sl corrected for it ([calibration.md](calibration.md) 3.1) |
 | `dark was at <…> C, lights at <…> C (no temperature correction)` | A note: the dark and lights were at different temperatures. Results may be slightly less accurate |
 
+### The window
+
+| What you see | What it means | What to do |
+|---|---|---|
+| `uv run origin2sl gui` gives an error about `tkinter` or `Tcl` | Python's window toolkit is missing. The Python that `uv` installs includes it; some others don't | Run `uv sync` again from the origin2sl folder; if it persists, use the command line and tell Mark |
+| "No settings file yet" under **Settings used** | There is no settings file | Create it: `uv run origin2sl init-config --observer XYZ` (your AAVSO code), then set your elevation in it |
+| **Stop** doesn't stop at once | It finishes the light being measured first, which can take several seconds | Wait; every light done so far is recorded |
+| Red message and "Stopped: see the message below" | The run had to stop: the Origin out of reach, a raw file not saved, a settings mistake | Read the message; fix it and click **Convert** again. Nothing done so far is lost |
+
 ## 6. Still stuck
 
 Send Mark the command you ran, the summary it printed, and the log file. If a

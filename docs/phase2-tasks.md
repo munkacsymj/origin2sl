@@ -121,6 +121,7 @@ Added by the Phase 2 developer: an option to
 save the raw files a run downloads, so they can be cleared off the Origin
 afterwards (decision D14 in [PLAN.md](../PLAN.md); Mark had no objection). It is
 done first, on the command line (`--save-raw FOLDER`), then offered in the GUI.
+The window is `origin2sl gui` ([cli.md](cli.md) section 3).
 
 **Done when:**
 

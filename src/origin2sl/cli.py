@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
+from datetime import date
 from pathlib import Path
 
 import click
@@ -37,7 +38,13 @@ from origin2sl.record import (
     ConversionRecord,
     resolve_record_path,
 )
-from origin2sl.runner import FrameProcessor, RunReport, convert_tree
+from origin2sl.runner import (
+    FrameProcessor,
+    Progress,
+    RunReport,
+    ShouldStop,
+    convert_tree,
+)
 from origin2sl.sources import ImageSource, LocalSource, SourceUnavailableError
 
 #: The log file written in the output folder, unless ``--log-file`` says
@@ -53,14 +60,32 @@ SHOW_FAILED = 10
 _LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
 
-class _ConsoleFilter(logging.Filter):
-    """Show origin2sl's own progress; from other packages, only warnings."""
+class ConsoleFilter(logging.Filter):
+    """Show origin2sl's own progress; from other packages, only warnings.
+
+    Parameters
+    ----------
+    verbose : bool
+        Show everything instead.
+    """
 
     def __init__(self, verbose: bool) -> None:
         super().__init__()
         self.verbose = verbose
 
     def filter(self, record: logging.LogRecord) -> bool:
+        """Return whether to show `record`.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The message.
+
+        Returns
+        -------
+        bool
+            True to show it.
+        """
         if record.name == SUMMARY_LOGGER:
             return False  # the console gets the summary from click.echo
         if self.verbose or record.levelno >= logging.WARNING:
@@ -68,10 +93,22 @@ class _ConsoleFilter(logging.Filter):
         return record.name.startswith("origin2sl")
 
 
-class _ConsoleFormatter(logging.Formatter):
+class ConsoleFormatter(logging.Formatter):
     """Leave tracebacks out on screen; the log file keeps them."""
 
     def format(self, record: logging.LogRecord) -> str:
+        """Return `record` as text, without its traceback.
+
+        Parameters
+        ----------
+        record : logging.LogRecord
+            The message.
+
+        Returns
+        -------
+        str
+            The text.
+        """
         if not record.exc_info:
             return super().format(record)
         saved = record.exc_info, record.exc_text
@@ -83,14 +120,34 @@ class _ConsoleFormatter(logging.Formatter):
 
 
 @contextmanager
-def _logging(log_file: Path | None, verbose: bool) -> Iterator[None]:
-    """Send log messages to the console and, if given, to `log_file`."""
+def log_to(
+    log_file: Path | None,
+    verbose: bool = False,
+    *,
+    console: bool = True,
+    extra: tuple[logging.Handler, ...] = (),
+) -> Iterator[None]:
+    """Send log messages to the console and, if given, to `log_file`.
+
+    Parameters
+    ----------
+    log_file : Path or None
+        The log file to append to; None for none.
+    verbose : bool
+        Show every message on the console, other packages' included.
+    console : bool
+        Whether to show messages on the console (the GUI doesn't).
+    extra : tuple of logging.Handler
+        More handlers, such as the GUI's message area.
+    """
     root = logging.getLogger()
     old_level = root.level
-    console = logging.StreamHandler()
-    console.setFormatter(_ConsoleFormatter("%(levelname)s: %(message)s"))
-    console.addFilter(_ConsoleFilter(verbose))
-    handlers: list[logging.Handler] = [console]
+    handlers: list[logging.Handler] = list(extra)
+    if console:
+        to_console = logging.StreamHandler()
+        to_console.setFormatter(ConsoleFormatter("%(levelname)s: %(message)s"))
+        to_console.addFilter(ConsoleFilter(verbose))
+        handlers.append(to_console)
     if log_file is not None:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         to_file = logging.FileHandler(log_file, encoding="utf-8")
@@ -130,13 +187,34 @@ def _load_config(path: Path | None) -> UserConfig:
         raise click.ClickException(str(error)) from error
 
 
-def _summary(report: RunReport, output_root: Path, dry_run: bool) -> list[str]:
+def summary_lines(report: RunReport, output_root: Path, dry_run: bool) -> list[str]:
+    """Return the end-of-run summary, one line per item, in plain words.
+
+    Parameters
+    ----------
+    report : RunReport
+        What the run did.
+    output_root : Path
+        Where the ``.star`` files went.
+    dry_run : bool
+        Whether it was a dry run.
+
+    Returns
+    -------
+    list of str
+        The summary's lines.
+    """
     lines = []
     if dry_run:
         lines.append(f"Dry run: {len(report.would_convert)} lights would be converted.")
         lines.extend(f"  {path}" for path in report.would_convert)
     else:
         lines.append(f"Converted {len(report.converted)} lights.")
+    if report.stopped:
+        lines.append(
+            "Stopped before the end, as asked. Every light handled so far is "
+            "recorded; run again to carry on with the rest."
+        )
     if report.skipped:
         lines.append(f"{report.skipped} lights were converted in earlier runs.")
     if report.skipped_unusable:
@@ -240,6 +318,128 @@ def _open_source(origin_root: Path | str) -> ImageSource:
     return LocalSource(origin_root)
 
 
+def check_observer(config: UserConfig, config_path: Path | None) -> None:
+    """Stop with a plain message if the settings have no observer code.
+
+    Parameters
+    ----------
+    config : UserConfig
+        The settings.
+    config_path : Path or None
+        The settings file given on the command line, if any.
+
+    Raises
+    ------
+    click.ClickException
+        If there is no observer code.
+    """
+    if not config.observer:
+        where = resolve_config_path(config_path)
+        msg = (
+            f'no AAVSO observer code: add a line such as observer = "XYZ" to '
+            f"{where}, or create it with: origin2sl init-config --observer XYZ"
+        )
+        raise click.ClickException(msg)
+
+
+def run_conversion(
+    origin_root: Path | str,
+    output_root: Path,
+    config: UserConfig,
+    record_file: Path,
+    *,
+    since: date | None = None,
+    dry_run: bool = False,
+    save_raw: Path | None = None,
+    progress: Progress | None = None,
+    should_stop: ShouldStop | None = None,
+) -> RunReport:
+    """Open the images and the record, run `convert_tree`, and close them.
+
+    The ``convert`` command and the GUI both run conversions through this.
+
+    Parameters
+    ----------
+    origin_root : Path or str
+        A folder, or an ``ftp://`` address.
+    output_root : Path
+        Where the ``.star`` files go.
+    config : UserConfig
+        The settings.
+    record_file : Path
+        The conversion record.
+    since : datetime.date or None
+        Leave alone sessions that started before this date.
+    dry_run : bool
+        Only list what would be converted.
+    save_raw : Path or None
+        Also save the raw files here (D14).
+    progress, should_stop : callable or None
+        Passed to `convert_tree`.
+
+    Returns
+    -------
+    RunReport
+        What the run did.
+
+    Raises
+    ------
+    click.ClickException
+        With a plain message, if the images or the record can't be opened, or
+        the run had to stop (the Origin out of reach, a raw file not saved).
+    """
+    logger = logging.getLogger("origin2sl")
+    logger.info(
+        "origin2sl %s: %s%s -> %s",
+        __version__,
+        "dry run of " if dry_run else "",
+        origin_root,
+        output_root,
+    )
+    logger.info("settings: %s", config.describe_source())
+    logger.info("conversion record: %s", record_file)
+    if save_raw is not None:
+        if dry_run:
+            logger.info("dry run: no raw files are saved")
+        else:
+            logger.info("saving raw files under %s", save_raw)
+    with ExitStack() as stack:
+        source = _open_source(origin_root)
+        if isinstance(source, FTPSource):
+            stack.callback(source.close)
+        try:
+            record = ConversionRecord(record_file, __version__, create=not dry_run)
+        except (OSError, ValueError) as error:
+            msg = f"can't open the conversion record {record_file}: {error}"
+            raise click.ClickException(msg) from error
+        stack.enter_context(record)
+        try:
+            return convert_tree(
+                source,
+                output_root,
+                _no_photometry if dry_run else make_processor(config),
+                record=record,
+                since=since,
+                dry_run=dry_run,
+                save_raw_to=save_raw,
+                progress=progress,
+                should_stop=should_stop,
+            )
+        except SourceUnavailableError as error:
+            msg = (
+                f"{error}. Lights converted before this are recorded; run the "
+                "same command again to carry on with the rest."
+            )
+            raise click.ClickException(msg) from error
+        except RawCopyError as error:
+            msg = (
+                f"{error}. The run stopped here: lights converted before this "
+                "are recorded and saved. Free some space or fix the folder, then "
+                "run the same command again to carry on."
+            )
+            raise click.ClickException(msg) from error
+
+
 @main.command()
 @click.argument("origin_root", type=_OriginRoot())
 @click.option(
@@ -317,67 +517,23 @@ def convert(
         )
         raise click.UsageError(msg)
     config = _load_config(config_path)
-    if not dry_run and not config.observer:
-        where = resolve_config_path(config_path)
-        msg = (
-            f'no AAVSO observer code: add a line such as observer = "XYZ" to '
-            f"{where}, or create it with: origin2sl init-config --observer XYZ"
-        )
-        raise click.ClickException(msg)
+    if not dry_run:
+        check_observer(config, config_path)
     record_file = resolve_record_path(record_path or config.record)
     if log_file is None and not dry_run:
         log_file = output_root / LOG_NAME
 
-    with _logging(log_file, verbose):
-        logger = logging.getLogger("origin2sl")
-        logger.info(
-            "origin2sl %s: %s%s -> %s",
-            __version__,
-            "dry run of " if dry_run else "",
+    with log_to(log_file, verbose):
+        report = run_conversion(
             origin_root,
             output_root,
+            config,
+            record_file,
+            since=since.date() if since else None,
+            dry_run=dry_run,
+            save_raw=save_raw,
         )
-        logger.info("settings: %s", config.describe_source())
-        logger.info("conversion record: %s", record_file)
-        if save_raw is not None:
-            if dry_run:
-                logger.info("dry run: no raw files are saved")
-            else:
-                logger.info("saving raw files under %s", save_raw)
-        with ExitStack() as stack:
-            source = _open_source(origin_root)
-            if isinstance(source, FTPSource):
-                stack.callback(source.close)
-            try:
-                record = ConversionRecord(record_file, __version__, create=not dry_run)
-            except (OSError, ValueError) as error:
-                msg = f"can't open the conversion record {record_file}: {error}"
-                raise click.ClickException(msg) from error
-            stack.enter_context(record)
-            try:
-                report = convert_tree(
-                    source,
-                    output_root,
-                    _no_photometry if dry_run else make_processor(config),
-                    record=record,
-                    since=since.date() if since else None,
-                    dry_run=dry_run,
-                    save_raw_to=save_raw,
-                )
-            except SourceUnavailableError as error:
-                msg = (
-                    f"{error}. Lights converted before this are recorded; run the "
-                    "same command again to carry on with the rest."
-                )
-                raise click.ClickException(msg) from error
-            except RawCopyError as error:
-                msg = (
-                    f"{error}. The run stopped here: lights converted before this "
-                    "are recorded and saved. Free some space or fix the folder, then "
-                    "run the same command again to carry on."
-                )
-                raise click.ClickException(msg) from error
-        lines = _summary(report, output_root, dry_run)
+        lines = summary_lines(report, output_root, dry_run)
         for line in lines:
             logging.getLogger(SUMMARY_LOGGER).info("%s", line.strip())
 
@@ -386,6 +542,14 @@ def convert(
         click.echo(f"Log: {log_file}")
     if not report.ok:
         raise SystemExit(1)
+
+
+@main.command()
+def gui():
+    """Open the origin2sl window, to convert without typing commands."""
+    from origin2sl.gui import main as open_window
+
+    open_window()
 
 
 @main.command("init-config")

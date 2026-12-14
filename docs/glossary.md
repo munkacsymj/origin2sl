@@ -399,7 +399,7 @@ repository is one project under git. origin2sl's is public, at
 
 **GUI (graphical user interface).** A program used through windows, buttons and
 menus instead of typed commands. Phase 2 adds a simple one ("thin GUI") to origin2sl;
-the notes also call it the window-based program.
+the notes also call it the window-based program. Open it with `origin2sl gui`.
 
 **In memory.** Kept in the computer's working memory instead of written to disk.
 origin2sl hands calibrated frames to bandaid in memory.
@@ -442,6 +442,13 @@ or newer.
 the other side is gone. An Origin switched off mid-download sends no error, it
 just goes quiet, so origin2sl's FTP source gives up waiting after 30 seconds and
 reconnects.
+
+**tkinter.** The toolkit for windows that comes with Python, so it needs nothing
+extra installed. origin2sl's window uses it.
+
+**Thread (background thread).** A second line of work inside one program, running
+at the same time as the first. origin2sl's window converts in a background thread,
+so the window can still be moved, scrolled and stopped while lights are measured.
 
 **TOML.** A simple text format for settings files: `name = value` lines, with `#` for
 comments.

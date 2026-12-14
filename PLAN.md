@@ -134,7 +134,7 @@ Milestones, roughly in order:
    - Survives Wi-Fi dropouts: retries, and resumes a frame or a night that was interrupted.
    - Downloads each light into memory and keeps no raw frames after conversion (D13).
    - No staging folder: a light still being written on the Origin is skipped unrecorded by the FITS completeness check and converted by a later run (D12). (Nothing on the Origin says a session is finished: `info.json` is there from the start and rewritten, and `stackedDepth` isn't the light count — 35 vs 36 lights in the 2024 folder.)
-5. **Thin GUI** (D2): connecting to the Origin, site confirmation, progress, warnings. The toolkit is `tkinter`, agreed with Mark (2026-12-13). *In progress:* the option to save the raw files a run downloads (`--save-raw`, D14) is done and tried on the Origin (two sessions, 45 lights: 53 files saved, matching the Origin's sizes and times; a second run and a conversion of the saved copy converted nothing); the window itself is next.
+5. **Thin GUI** (D2): connecting to the Origin, site confirmation, progress, warnings. The toolkit is `tkinter`, agreed with Mark (2026-12-13). *In progress:* the option to save the raw files a run downloads (`--save-raw`, D14) is done and tried on the Origin (two sessions, 45 lights: 53 files saved, matching the Origin's sizes and times; a second run and a conversion of the saved copy converted nothing); the window (`origin2sl gui`, `gui.py`) is built on it, in a second PR: source, output, raw-file saving, `--since`, settings and site used, dry run, progress, Stop, messages and summary.
 6. **Robustness:** large nights, interrupted runs, the Origin going to sleep mid-transfer.
 7. **Packaging:** possibly a one-click install for other observers.
 

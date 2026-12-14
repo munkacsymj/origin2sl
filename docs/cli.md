@@ -196,3 +196,48 @@ Before measuring a folder's lights, bandaid prepares the folder: it measures how
 the stars look (the *FWHM*) on the folder's first good light. If that fails, it tries the folder's next light, up
 to 5; after that the rest of the folder waits for the next run. If the Gaia catalog can't be downloaded, the rest of
 the folder waits at once.
+
+## 3. The window (`origin2sl gui`)
+
+```powershell
+uv run origin2sl gui
+```
+
+opens a window that does what `convert` does, without typing commands (a *GUI*,
+see the [glossary](glossary.md)). `origin2sl-gui` opens the same window without a
+PowerShell window behind it, for a desktop shortcut
+([install-windows.md](install-windows.md) section 9).
+
+| In the window | On the command line |
+|---|---|
+| Images from: the Origin (an `ftp://` address) or a folder | `ORIGIN_ROOT` |
+| Star files to | `-o` |
+| Also save the raw files to (only for the Origin) | `--save-raw` |
+| Only sessions from | `--since` |
+| Check what would be converted | `--dry-run` |
+
+- **Settings used** shows the observer code and elevation from the settings file,
+  and how the position is chosen (each frame's own GPS, then the settings'
+  `latitude` and `longitude`). Once a frame is done, **Site used** shows the
+  position and elevation actually used, so a wrong setting is noticed. **Open
+  settings file** opens it to change them.
+- **Convert** first counts the lights to convert, then converts them, showing the
+  progress (`12 of 360 lights`), the messages (warnings in orange, errors in red)
+  and, at the end, the same summary as the command line. The log goes to
+  `origin2sl.log` in the star files folder, as with `convert`.
+- **Stop** stops before the next light. Every light done so far is recorded, so the
+  next run carries on with the rest (decision D11). Closing the window during a run
+  does the same, then closes. A light being measured is finished first, which can
+  take several seconds.
+- The window remembers its choices in `gui.json`, next to the settings file.
+- It converts exactly as `convert` does: both call the same code
+  (`cli.run_conversion`), so the conversion record, the rules and the messages are
+  the same. The command line works as before.
+
+Tried on a real Origin over Wi-Fi with two sessions (45 lights), saving the raw
+files, with a test conversion record. The check listed the 45 lights. Convert,
+stopped after 5 lights, finished the light it was measuring and stopped. Convert
+again carried on and finished (42 converted, 3 unusable in all; 53 raw files
+saved, identical to the Origin's). A third Convert converted and saved nothing.
+The window kept responding throughout (its longest pause was well under a
+second).

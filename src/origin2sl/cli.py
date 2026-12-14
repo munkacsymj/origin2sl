@@ -29,6 +29,7 @@ from origin2sl.config import (
     write_config_template,
 )
 from origin2sl.ftp_source import FTPSource, parse_ftp_url
+from origin2sl.raw_copy import RawCopyError
 from origin2sl.record import (
     CONVERTED,
     RECORD_ENV,
@@ -171,6 +172,20 @@ def _summary(report: RunReport, output_root: Path, dry_run: bool) -> list[str]:
         lines.extend(f"  {error}" for error in report.folder_errors)
     if report.converted:
         lines.append(f"The .star files are under {output_root}.")
+    raw = report.raw
+    if raw is not None:
+        lines.append(f"Saved {raw.saved} raw files under {raw.root}.")
+        if raw.already_there:
+            lines.append(f"{raw.already_there} raw files were already saved there.")
+        if raw.not_saved:
+            lines.append(
+                f"{len(raw.not_saved)} raw files weren't saved, because a different "
+                "file with the same name is already there. Keep these sessions on "
+                "the Origin until you have checked them:"
+            )
+            lines.extend(f"  {path}" for path, _why in raw.not_saved[:SHOW_FAILED])
+            if len(raw.not_saved) > SHOW_FAILED:
+                lines.append(f"  ... and {len(raw.not_saved) - SHOW_FAILED} more")
     return lines
 
 
@@ -263,6 +278,14 @@ def _open_source(origin_root: Path | str) -> ImageSource:
     type=click.Path(dir_okay=False, path_type=Path),
     help=f"Where to append the log; by default {LOG_NAME} in the output folder.",
 )
+@click.option(
+    "--save-raw",
+    "save_raw",
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Also save the raw files read from the Origin (lights, dark, flat, bias, "
+    "info.json) in this folder, in the Origin's layout. Only with an ftp:// "
+    "address.",
+)
 @click.option("-v", "--verbose", is_flag=True, help="Show every log message.")
 def convert(
     origin_root,
@@ -272,6 +295,7 @@ def convert(
     config_path,
     record_path,
     log_file,
+    save_raw,
     verbose,
 ):
     """Convert every new light frame found under ORIGIN_ROOT.
@@ -281,7 +305,17 @@ def convert(
     ftp://origin.local reads its images straight over Wi-Fi. A light is
     converted at most once, ever: the conversion record remembers it even
     after its .star file is deleted.
+
+    With --save-raw, the raw files read from the Origin are also saved on this
+    computer, so you can free space on the Origin afterwards (origin2sl itself
+    never deletes anything there).
     """
+    if save_raw is not None and not isinstance(origin_root, str):
+        msg = (
+            "--save-raw only works when converting from the Origin (an ftp:// "
+            "address): the files in a folder are already on this computer"
+        )
+        raise click.UsageError(msg)
     config = _load_config(config_path)
     if not dry_run and not config.observer:
         where = resolve_config_path(config_path)
@@ -305,6 +339,11 @@ def convert(
         )
         logger.info("settings: %s", config.describe_source())
         logger.info("conversion record: %s", record_file)
+        if save_raw is not None:
+            if dry_run:
+                logger.info("dry run: no raw files are saved")
+            else:
+                logger.info("saving raw files under %s", save_raw)
         with ExitStack() as stack:
             source = _open_source(origin_root)
             if isinstance(source, FTPSource):
@@ -323,11 +362,19 @@ def convert(
                     record=record,
                     since=since.date() if since else None,
                     dry_run=dry_run,
+                    save_raw_to=save_raw,
                 )
             except SourceUnavailableError as error:
                 msg = (
                     f"{error}. Lights converted before this are recorded; run the "
                     "same command again to carry on with the rest."
+                )
+                raise click.ClickException(msg) from error
+            except RawCopyError as error:
+                msg = (
+                    f"{error}. The run stopped here: lights converted before this "
+                    "are recorded and saved. Free some space or fix the folder, then "
+                    "run the same command again to carry on."
                 )
                 raise click.ClickException(msg) from error
         lines = _summary(report, output_root, dry_run)

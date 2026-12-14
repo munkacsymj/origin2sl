@@ -114,8 +114,13 @@ for example `origin2sl convert ftp://origin.local/... -o ...` (to agree with Mar
 **Read:** [architecture.md](architecture.md), [cli.md](cli.md).
 
 **Do:** agree the toolkit with Mark first. Python's built-in `tkinter` needs nothing
-extra installed. The GUI calls the same code as the command line
+extra installed (agreed). The GUI calls the same code as the command line
 (`runner.convert_tree`); it doesn't do the conversion its own way.
+
+Added by the Phase 2 developer: an option to
+save the raw files a run downloads, so they can be cleared off the Origin
+afterwards (decision D14 in [PLAN.md](../PLAN.md); Mark had no objection). It is
+done first, on the command line (`--save-raw FOLDER`), then offered in the GUI.
 
 **Done when:**
 
@@ -126,6 +131,11 @@ extra installed. The GUI calls the same code as the command line
 - It shows the site position it will use and the elevation, so a wrong setting is
   noticed. (The AAVSO site pick-list waits for Phase 3.)
 - The command line still works exactly as before.
+- Saving raw files (D14): off by default; when on, each session's lights, dark, flat,
+  bias and `info.json` are saved in the Origin's layout, only when complete, never
+  overwriting a different file; a failed save stops the run with nothing recorded
+  for that light; a saved folder converted later converts nothing (D11). Tested,
+  over the test FTP server too, and tried on the Origin.
 
 ## 6. Robustness
 

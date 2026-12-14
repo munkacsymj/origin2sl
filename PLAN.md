@@ -44,7 +44,8 @@ finishes the next time it is started.
 | D10 | Calibration is **per folder**: each folder's lights use that folder's own dark and flat. | 2026-11-30 |
 | D11 | The conversion record exists to **prevent duplicate starlists** (the AAVSO pipeline rejects them, but they waste the observer's time). A light is converted **at most once, ever**. Key: camera ID + session folder name + light name. One record per user (location: `--record`/config, `ORIGIN2SL_RECORD`, or a platform default), never pruned for now. A first run (empty record) converts only the last 3 days unless `--since` is given. See `docs/conversion-record.md`. | 2026-11-30 |
 | D12 | **No staging folder** for the FTP source. The Origin writes each light in place over a few seconds, so a download can catch one part-written. The FITS completeness check (`fits_is_complete`: the header and every pixel present) catches it; the light is skipped without being recorded and converted by a later run. Watching a live session showed the dark and flat are written first and 2 of 33 lights were read short, both caught (`docs/origin-data.md`, "While a session is recording"). Replaces the staging folder (`<name>.partial/`) planned for Phase 2 item 4. Agreed with Mark. | 2026-12-09 |
-| D13 | The FTP source **keeps no raw frames**: each light is downloaded into memory, converted and discarded. Only the `.star` files and the conversion record are saved, so there is no local working area. Agreed with Mark. | 2026-12-09 |
+| D13 | The FTP source **keeps no raw frames**: each light is downloaded into memory, converted and discarded. Only the `.star` files and the conversion record are saved, so there is no local working area. Agreed with Mark. An observer can choose to keep them (D14). | 2026-12-09 |
+| D14 | **Saving raw files is an option, off by default** (`--save-raw FOLDER`, and a checkbox in the GUI). With it, each file a run reads from the Origin for a conversion (the lights, dark, flat, bias and `info.json`) is also saved in that folder, in the Origin's layout, from the bytes already downloaded, so nothing is downloaded twice. Only complete files are saved; a saved file is never overwritten (except `info.json`, which the Origin rewrites); a different file with the same name is kept and reported. A file that can't be saved stops the run before that light is converted or recorded. A saved session converts later like a FileZilla copy, and its lights are recognized as converted (D11). Only lights converted in that run are saved. Asked for by the Phase 2 developer, so the Origin can be cleared after converting; Mark had no objection. Without it, D13 holds. See `docs/cli.md`. | 2026-12-13 |
 
 ## What the sample data shows (2026-11-30)
 
@@ -133,7 +134,7 @@ Milestones, roughly in order:
    - Survives Wi-Fi dropouts: retries, and resumes a frame or a night that was interrupted.
    - Downloads each light into memory and keeps no raw frames after conversion (D13).
    - No staging folder: a light still being written on the Origin is skipped unrecorded by the FITS completeness check and converted by a later run (D12). (Nothing on the Origin says a session is finished: `info.json` is there from the start and rewritten, and `stackedDepth` isn't the light count — 35 vs 36 lights in the 2024 folder.)
-5. **Thin GUI** (D2): connecting to the Origin, site confirmation, progress, warnings.
+5. **Thin GUI** (D2): connecting to the Origin, site confirmation, progress, warnings. The toolkit is `tkinter`, agreed with Mark (2026-12-13). *In progress:* the option to save the raw files a run downloads (`--save-raw`, D14) is done and tried on the Origin (two sessions, 45 lights: 53 files saved, matching the Origin's sizes and times; a second run and a conversion of the saved copy converted nothing); the window itself is next.
 6. **Robustness:** large nights, interrupted runs, the Origin going to sleep mid-transfer.
 7. **Packaging:** possibly a one-click install for other observers.
 
@@ -203,7 +204,7 @@ Needs 3a's spec and staging for the end-to-end work. Work against the draft spec
   - What folder does the image tree start from on the FTP server? **Answered: `/Astrophotography`.**
   - About how long does a night's images take to transfer? **Answered: about 7 MB/s** on one connection, so about 15 minutes for a 6 GB night.
   - Also found: no `MLSD`; `SIZE`, `MDTM` and `REST` work; file times are UTC. The test FTP server now matches.
-  - Are the raw frames kept on the computer after copying, or deleted? **Decided (D13):** origin2sl's FTP source keeps none. A FileZilla copy stays the observer's own business.
+  - Are the raw frames kept on the computer after copying, or deleted? **Decided (D13):** origin2sl's FTP source keeps none. A FileZilla copy stays the observer's own business. **Later (D14):** an observer can choose to keep them with `--save-raw`.
   - Does FileZilla keep the files' original timestamps?
 - A real Origin data set whose folders have different calibration files, to test per-folder calibration (D10).
 - Whether bias level depends on ISO. This decides how much the D3 mismatch matters.

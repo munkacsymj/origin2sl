@@ -7,9 +7,12 @@ Ubuntu machines have no display).
 
 import contextlib
 import logging
+import sys
 import time
+from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
 from origin2sl import cli, gui
 from origin2sl.config import CONFIG_ENV
@@ -279,10 +282,18 @@ class TestJob:
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, request):
+    # _tkinter is the part that talks to Tk; a tkinter folder can be left
+    # behind without it, and then importing tkinter alone succeeds.
+    pytest.importorskip("_tkinter")
     tk = pytest.importorskip("tkinter")
+    # On Windows, Tcl often fails to start ("Can't find a usable init.tcl")
+    # while pytest captures the output at file-descriptor level, and the test
+    # would skip. So the capture pauses while the window is created.
+    capture = request.config.pluginmanager.getplugin("capturemanager")
     try:
-        root = tk.Tk()
+        with capture.global_and_fixture_disabled():
+            root = tk.Tk()
     except tk.TclError:
         pytest.skip("no display for Tk")
     root.withdraw()
@@ -300,6 +311,43 @@ def wait_for_end(window, seconds=30):
     assert window.job is None
 
 
+class TestStarting:
+    def test_works_without_a_console(self, monkeypatch):
+        # The origin2sl-gui launcher runs under pythonw on Windows, where
+        # sys.stdout and sys.stderr are None. bandaid's first model download
+        # draws a tqdm progress bar on stderr, which must not fail.
+        tqdm = pytest.importorskip("tqdm")
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", None)
+        gui.give_streams()
+        opened = sys.stdout, sys.stderr
+        try:
+            assert all(stream is not None for stream in opened)
+            assert sum(tqdm.tqdm(range(3))) == 3
+            print("nothing to see")
+        finally:
+            for stream in opened:
+                stream.close()
+
+    def test_keeps_a_console_it_has(self, monkeypatch):
+        console = sys.stderr
+        gui.give_streams()
+        assert sys.stderr is console
+
+    def test_a_python_without_tk_gets_a_plain_message(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "_tkinter", None)  # import fails
+        result = CliRunner().invoke(cli.main, ["gui"])
+        assert result.exit_code == 1
+        assert "this Python has no window toolkit (Tk)" in result.output
+        assert "Traceback" not in result.output
+
+    def test_texts_use_three_dots(self):
+        # The Tk that uv's Python has on Linux can't draw the one-character
+        # ellipsis (U+2026) and shows garbage.
+        source = Path(gui.__file__).read_text(encoding="utf-8")
+        assert "\u2026" not in source
+
+
 class TestWindow:
     def test_raw_files_only_offered_for_the_origin(self, window):
         window.source.set("origin")
@@ -313,6 +361,31 @@ class TestWindow:
         window.source.set("folder")
         assert window.start(dry_run=True) is None
         assert "Choose the folder the images are in." in window.messages()
+
+    def test_summary_is_the_window_font_in_bold(self, window):
+        from tkinter import font
+
+        summary = font.Font(
+            root=window.root, font=window.text.tag_cget("summary", "font")
+        )
+        default = font.nametofont("TkDefaultFont", root=window.root)
+        assert summary.actual("family") == default.actual("family")
+        assert summary.actual("weight") == "bold"
+
+    @pytest.mark.parametrize("platform", ["win32", "linux"])
+    def test_open_settings_file(self, window, user_files, monkeypatch, platform):
+        opened = []
+        monkeypatch.setattr(gui.sys, "platform", platform)
+        monkeypatch.setattr(gui.subprocess, "Popen", lambda args: opened.append(args))
+        monkeypatch.setattr(
+            gui.click, "launch", lambda url, locate: opened.append((url, locate))
+        )
+        window._open_settings()
+        path = str(user_files[0])
+        if platform == "win32":
+            assert opened == [["notepad.exe", path]]  # .toml has no program set
+        else:
+            assert opened == [(path, True)]  # its folder, with the file selected
 
     def test_check_then_convert(self, window, image_root, tmp_path, processor):
         window.source.set("folder")

@@ -220,7 +220,8 @@ PowerShell window behind it, for a desktop shortcut
   and how the position is chosen (each frame's own GPS, then the settings'
   `latitude` and `longitude`). Once a frame is done, **Site used** shows the
   position and elevation actually used, so a wrong setting is noticed. **Open
-  settings file** opens it to change them.
+  settings file** opens it to change them: in Notepad on Windows,
+  elsewhere by showing it in its folder.
 - **Convert** first counts the lights to convert, then converts them, showing the
   progress (`12 of 360 lights`), the messages (warnings in orange, errors in red)
   and, at the end, the same summary as the command line. The log goes to

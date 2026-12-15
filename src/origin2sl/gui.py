@@ -28,7 +28,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
+import subprocess
+import sys
 import threading
 from dataclasses import asdict, dataclass, fields
 from datetime import date
@@ -316,7 +319,12 @@ class Job:
 
         if not self.dry_run:
             # Count first, so the progress bar knows the total. Quietly: the
-            # run itself says what it does, folder by folder.
+            # run itself says what it does, folder by folder. Three side
+            # effects: over FTP the Origin's folder tree is listed twice; a
+            # message from the count never reaches the window (the log handler
+            # is added below), but the real run repeats it; and closing the
+            # window during the count waits until the count is done, because
+            # Stop is only checked between lights.
             plan = run_conversion(
                 images, output, config, record_file, since=since, dry_run=True
             )
@@ -363,7 +371,7 @@ class Window:
 
     def __init__(self, root: Any, choices_file: Path) -> None:
         import tkinter as tk
-        from tkinter import ttk
+        from tkinter import font, ttk
 
         self.tk, self.ttk = tk, ttk
         self.root = root
@@ -374,6 +382,9 @@ class Window:
         saved = WindowSettings.load(choices_file)
 
         root.title("origin2sl: Origin images to AAVSO starlists")
+        if root.tk.call("tk", "windowingsystem") == "x11":
+            # Linux: the default ttk theme looks dated; clam is built in.
+            ttk.Style(root).theme_use("clam")
         root.minsize(720, 520)
         root.protocol("WM_DELETE_WINDOW", self.close)
         frame = ttk.Frame(root, padding=10)
@@ -407,7 +418,7 @@ class Window:
         self.folder_entry = ttk.Entry(frame, textvariable=self.folder)
         self.folder_entry.grid(row=3, column=1, sticky="ew", padx=(20, 0))
         self.folder_button = ttk.Button(
-            frame, text="Browse…", command=lambda: self._browse(self.folder)
+            frame, text="Browse...", command=lambda: self._browse(self.folder)
         )
         self.folder_button.grid(row=3, column=2, padx=(6, 0))
 
@@ -420,7 +431,7 @@ class Window:
             row=4, column=1, sticky="ew", pady=(10, 0)
         )
         ttk.Button(
-            frame, text="Browse…", command=lambda: self._browse(self.output)
+            frame, text="Browse...", command=lambda: self._browse(self.output)
         ).grid(row=4, column=2, padx=(6, 0), pady=(10, 0))
 
         # Saving the raw files (D14).
@@ -436,7 +447,7 @@ class Window:
         self.raw_entry = ttk.Entry(frame, textvariable=self.raw_folder)
         self.raw_entry.grid(row=6, column=1, sticky="ew", padx=(20, 0))
         self.raw_button = ttk.Button(
-            frame, text="Browse…", command=lambda: self._browse(self.raw_folder)
+            frame, text="Browse...", command=lambda: self._browse(self.raw_folder)
         )
         self.raw_button.grid(row=6, column=2, padx=(6, 0))
 
@@ -452,6 +463,7 @@ class Window:
             since_row,
             text="YYYY-MM-DD, optional (the command line's --since). Without "
             "it, a first run converts only the last 3 days.",
+            wraplength=420,
         ).pack(side="left", padx=(6, 0))
 
         # The settings that will be used.
@@ -503,7 +515,12 @@ class Window:
         scroll.grid(row=0, column=1, sticky="ns")
         self.text.tag_configure("warning", foreground="#9a5b00")
         self.text.tag_configure("error", foreground="#b00020")
-        self.text.tag_configure("summary", font=("TkDefaultFont", 10, "bold"))
+        # The window's own font, in bold. A ("TkDefaultFont", 10, "bold") tuple
+        # would name a font family that doesn't exist, and each computer would
+        # pick its own fallback. Kept on self, or Tk forgets the font.
+        self.bold = font.nametofont("TkDefaultFont", root=root).copy()
+        self.bold.configure(weight="bold")
+        self.text.tag_configure("summary", font=self.bold)
 
         self._source_changed()
 
@@ -549,7 +566,12 @@ class Window:
                 "error",
             )
             return
-        click.launch(str(path))
+        if sys.platform == "win32":
+            # Windows usually has no program set for .toml files, and would ask
+            # which one to use.
+            subprocess.Popen(["notepad.exe", str(path)])
+        else:
+            click.launch(str(path), locate=True)  # its folder, file selected
 
     # --- running -------------------------------------------------------------
 
@@ -581,7 +603,9 @@ class Window:
         self.total = None
         self.bar.configure(mode="indeterminate", value=0)
         self.bar.start(15)
-        self.status.set("Checking…" if dry_run else "Counting the lights to convert…")
+        self.status.set(
+            "Checking..." if dry_run else "Counting the lights to convert..."
+        )
         self._set_running(True)
         self.job = Job(settings, dry_run=dry_run).start()
         self.root.after(POLL_MS, self._poll)
@@ -591,7 +615,7 @@ class Window:
         """Ask the running conversion to stop before its next light."""
         if self.job is not None:
             self.job.stop()
-            self.status.set("Stopping after the current light…")
+            self.status.set("Stopping after the current light...")
             self.stop_button.configure(state="disabled")
 
     def close(self) -> None:
@@ -601,7 +625,7 @@ class Window:
             return
         self.closing = True
         self.stop()
-        self.status.set("Stopping after the current light, then closing…")
+        self.status.set("Stopping after the current light, then closing...")
 
     def _set_running(self, running: bool) -> None:
         idle = "disabled" if running else "normal"
@@ -683,9 +707,54 @@ class Window:
         return self.text.get("1.0", "end")
 
 
+def give_streams() -> None:
+    """Give Python somewhere to write when it has no console.
+
+    The ``origin2sl-gui`` launcher runs under ``pythonw`` on Windows, which
+    opens no console: `sys.stdout` and `sys.stderr` are None, and anything that
+    writes to them fails. bandaid's first run on a computer downloads its
+    centroiding model with a progress bar on stderr, which would fail every
+    light. Writing to the null device instead loses nothing: the window and the
+    log file get the messages.
+    """
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, Path(os.devnull).open("w", encoding="utf-8"))  # noqa: SIM115
+
+
+def import_tk() -> Any:
+    """Import tkinter, or explain plainly that this Python has no Tk.
+
+    Returns
+    -------
+    module
+        The `tkinter` module.
+
+    Raises
+    ------
+    click.ClickException
+        If this Python has no Tk. ``_tkinter`` is the part that talks to Tk:
+        a ``tkinter`` folder can be left behind without it.
+    """
+    try:
+        import _tkinter  # noqa: F401
+        import tkinter
+    except ImportError as error:
+        raise click.ClickException(
+            "this Python has no window toolkit (Tk). See docs/troubleshooting.md, "
+            "'The window'."
+        ) from error
+    return tkinter
+
+
 def main() -> None:
     """Open the origin2sl window."""
-    import tkinter as tk
+    give_streams()
+    try:
+        tk = import_tk()
+    except click.ClickException as error:
+        error.show()
+        sys.exit(error.exit_code)
 
     root = tk.Tk()
     Window(root, settings_file())

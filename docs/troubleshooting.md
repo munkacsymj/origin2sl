@@ -87,7 +87,8 @@ gets looked at instead of being calibrated wrongly.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| `uv run origin2sl gui` gives an error about `tkinter` or `Tcl` | Python's window toolkit is missing. The Python that `uv` installs includes it; some others don't | Run `uv sync` again from the origin2sl folder; if it persists, use the command line and tell Mark |
+| `uv run origin2sl gui` says "this Python has no window toolkit (Tk)", or an error mentions `tkinter` or `Tcl` | The Python that `uv` chose has no Tk. `uv` uses a Python already on the computer if it is the right version (`.python-version` asks for 3.12), and some, such as Ubuntu's own, come without Tk | Make `uv` use its own Python, which includes Tk: `uv python install 3.12`, then `uv sync --managed-python`, from the origin2sl folder. On macOS with Homebrew's Python, `brew install python-tk@3.12` also works. If it persists, use the command line and tell Mark |
+| The desktop shortcut (`origin2sl-gui`) does nothing | It has no console window, so it can't show what went wrong | Run `uv run origin2sl gui` in PowerShell from the origin2sl folder to see the message |
 | "No settings file yet" under **Settings used** | There is no settings file | Create it: `uv run origin2sl init-config --observer XYZ` (your AAVSO code), then set your elevation in it |
 | **Stop** doesn't stop at once | It finishes the light being measured first, which can take several seconds | Wait; every light done so far is recorded |
 | Red message and "Stopped: see the message below" | The run had to stop: the Origin out of reach, a raw file not saved, a settings mistake | Read the message; fix it and click **Convert** again. Nothing done so far is lost |

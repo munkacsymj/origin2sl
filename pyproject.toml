@@ -29,6 +29,9 @@ dependencies = [
 [project.scripts]
 origin2sl = "origin2sl.cli:main"
 
+[project.gui-scripts]
+origin2sl-gui = "origin2sl.gui:main"
+
 [project.urls]
 Repository = "https://github.com/munkacsymj/origin2sl"
 

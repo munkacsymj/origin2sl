@@ -39,6 +39,11 @@ With ``save_raw_to``, every complete file the run reads for a conversion (the
 lights, dark, flat, bias and ``info.json``) is also saved there, in the
 Origin's layout (`origin2sl.raw_copy`, D14). A file that can't be saved stops
 the run before that light is converted or recorded.
+
+A caller can follow the run (``progress``, called after each light it handles)
+and stop it (``should_stop``, asked before each light). Stopping between
+lights is safe: every light handled so far is recorded, and the next run
+carries on with the rest (D11). The GUI uses both.
 """
 
 from __future__ import annotations
@@ -65,6 +70,7 @@ from origin2sl.calibration import (
     check_calibration_headers,
 )
 from origin2sl.folders import (
+    INFO_NAME,
     FolderError,
     SessionFolder,
     find_session_folders,
@@ -96,9 +102,6 @@ FIRST_RUN_DAYS = 3
 #: a few 2880-byte blocks.
 HEADER_READ = 2880 * 10
 PARTIAL_SUFFIX = ".partial"
-
-#: The session file the Origin writes in each folder (time zone, GPS).
-INFO_NAME = "info.json"
 
 
 class FrameSkippedError(Exception):
@@ -171,6 +174,13 @@ class FrameJob:
 #: Turns a calibrated light into the text of its ``.star`` file.
 FrameProcessor = Callable[[FrameJob], str]
 
+#: Called after each light a run handles (converted, unusable, failed or cut
+#: short), with the light's path.
+Progress = Callable[[PurePosixPath], None]
+
+#: Asked before each light; True stops the run there.
+ShouldStop = Callable[[], bool]
+
 
 @dataclass
 class RunReport:
@@ -203,6 +213,8 @@ class RunReport:
         Quiet warnings, one per folder and kind (D3).
     raw : RawCopy or None
         What was saved, when the run saves raw files (``save_raw_to``).
+    stopped : bool
+        True if the run was asked to stop (``should_stop``) before the end.
     """
 
     converted: list[PurePosixPath] = field(default_factory=list)
@@ -217,6 +229,7 @@ class RunReport:
     folder_errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     raw: RawCopy | None = None
+    stopped: bool = False
 
     @property
     def ok(self) -> bool:
@@ -365,7 +378,7 @@ def _session_info(
     except (FileNotFoundError, NotADirectoryError):
         return SessionInfo()
     if raw is not None:
-        raw.save(folder, INFO_NAME, data)
+        raw.save(folder, INFO_NAME, data, folder.info.mtime if folder.info else None)
     return SessionInfo.from_json(data)
 
 
@@ -381,6 +394,8 @@ def _convert_folder(
     *,
     dry_run: bool = False,
     raw: RawCopy | None = None,
+    progress: Progress | None = None,
+    should_stop: ShouldStop | None = None,
 ) -> None:
     try:
         camera = _camera_id(source, folder)
@@ -426,85 +441,92 @@ def _convert_folder(
     headers_checked = False
 
     for number, light in enumerate(todo, start=1):
+        if should_stop is not None and should_stop():
+            report.stopped = True
+            return
         try:
-            data = source.read_bytes(light.path)
-        except FileNotFoundError:
-            report.failed.append((light.path, "vanished before it could be read"))
-            continue
-        if not fits_is_complete(data):
-            logger.warning("%s: cut short, will try again next run", light.path)
-            report.incomplete.append(light.path)
-            continue
-        if raw is not None:
-            raw.save(folder, light.name, data, light.mtime)
-        pixels, header = _read_fits(data)
+            try:
+                data = source.read_bytes(light.path)
+            except FileNotFoundError:
+                report.failed.append((light.path, "vanished before it could be read"))
+                continue
+            if not fits_is_complete(data):
+                logger.warning("%s: cut short, will try again next run", light.path)
+                report.incomplete.append(light.path)
+                continue
+            if raw is not None:
+                raw.save(folder, light.name, data, light.mtime)
+            pixels, header = _read_fits(data)
 
-        if not headers_checked:
-            for text in check_calibration_headers(
-                header,
-                loaded.headers["dark"],
-                loaded.headers["flat"],
-                loaded.headers.get("bias"),
-            ):
+            if not headers_checked:
+                for text in check_calibration_headers(
+                    header,
+                    loaded.headers["dark"],
+                    loaded.headers["flat"],
+                    loaded.headers.get("bias"),
+                ):
+                    _warn_once(report, seen, folder, text)
+                headers_checked = True
+
+            pattern = header.get("BAYERPAT")
+            if pattern is None:
+                report.failed.append((light.path, "no BAYERPAT in the header"))
+                continue
+            try:
+                frame = calibrate(
+                    pixels,
+                    loaded.masters,
+                    pattern=str(pattern).strip(),
+                    saturation=profile.saturation,
+                    light_iso=header.get("ISOSPEED"),
+                    light_exposure=header.get("EXPTIME"),
+                )
+            except CalibrationError as error:
+                report.failed.append((light.path, str(error)))
+                continue
+            for text in frame.warnings:
                 _warn_once(report, seen, folder, text)
-            headers_checked = True
 
-        pattern = header.get("BAYERPAT")
-        if pattern is None:
-            report.failed.append((light.path, "no BAYERPAT in the header"))
-            continue
-        try:
-            frame = calibrate(
-                pixels,
-                loaded.masters,
-                pattern=str(pattern).strip(),
-                saturation=profile.saturation,
-                light_iso=header.get("ISOSPEED"),
-                light_exposure=header.get("EXPTIME"),
-            )
-        except CalibrationError as error:
-            report.failed.append((light.path, str(error)))
-            continue
-        for text in frame.warnings:
-            _warn_once(report, seen, folder, text)
+            try:
+                text = processor(FrameJob(folder, light, header, frame, session))
+            except FrameUnusableError as error:
+                logger.warning("%s: unusable, not tried again: %s", light.path, error)
+                record.mark_done(
+                    frame_key(camera, folder.name, light.name),
+                    camera,
+                    light,
+                    loaded.calibration,
+                    "",
+                    outcome=UNUSABLE,
+                    reason=str(error),
+                )
+                report.unusable.append((light.path, str(error)))
+                continue
+            except (FrameSkippedError, MetadataError) as error:
+                logger.warning("%s: not converted: %s", light.path, error)
+                report.failed.append((light.path, str(error)))
+                continue
+            except Exception as error:  # one bad frame mustn't stop the run
+                logger.exception("%s: photometry failed", light.path)
+                report.failed.append((light.path, f"{type(error).__name__}: {error}"))
+                continue
 
-        try:
-            text = processor(FrameJob(folder, light, header, frame, session))
-        except FrameUnusableError as error:
-            logger.warning("%s: unusable, not tried again: %s", light.path, error)
+            relative = output_path(folder, light)
+            destination = output_root.joinpath(*relative.parts)
+            write_atomically(destination, text)
             record.mark_done(
                 frame_key(camera, folder.name, light.name),
                 camera,
                 light,
                 loaded.calibration,
-                "",
-                outcome=UNUSABLE,
-                reason=str(error),
+                str(destination),
+                outcome=CONVERTED,
             )
-            report.unusable.append((light.path, str(error)))
-            continue
-        except (FrameSkippedError, MetadataError) as error:
-            logger.warning("%s: not converted: %s", light.path, error)
-            report.failed.append((light.path, str(error)))
-            continue
-        except Exception as error:  # one bad frame mustn't stop the run
-            logger.exception("%s: photometry failed", light.path)
-            report.failed.append((light.path, f"{type(error).__name__}: {error}"))
-            continue
-
-        relative = output_path(folder, light)
-        destination = output_root.joinpath(*relative.parts)
-        write_atomically(destination, text)
-        record.mark_done(
-            frame_key(camera, folder.name, light.name),
-            camera,
-            light,
-            loaded.calibration,
-            str(destination),
-            outcome=CONVERTED,
-        )
-        report.converted.append(light.path)
-        logger.info("%s: converted (%d of %d)", light.path, number, len(todo))
+            report.converted.append(light.path)
+            logger.info("%s: converted (%d of %d)", light.path, number, len(todo))
+        finally:
+            if progress is not None:
+                progress(light.path)
 
 
 def convert_tree(
@@ -518,6 +540,8 @@ def convert_tree(
     today: date | None = None,
     dry_run: bool = False,
     save_raw_to: str | Path | None = None,
+    progress: Progress | None = None,
+    should_stop: ShouldStop | None = None,
 ) -> RunReport:
     """Convert every light under `source` that isn't done yet.
 
@@ -547,6 +571,13 @@ def convert_tree(
     save_raw_to : str or Path or None
         Also save each complete file read for a conversion here, in the
         Origin's layout (`origin2sl.raw_copy`). Nothing is saved in a dry run.
+    progress : callable or None
+        Called with each light's path after the run handles it (converted,
+        unusable, failed or cut short). Lights done in earlier runs aren't
+        reported.
+    should_stop : callable or None
+        Asked before each light; when it returns True the run stops there,
+        sets `RunReport.stopped`, and returns what it did.
 
     Returns
     -------
@@ -587,6 +618,8 @@ def convert_tree(
             report.warnings.append(message)
         report.since = since
         for folder in folders:
+            if report.stopped:
+                break
             if since is not None and folder.session_date < since:
                 logger.info("%s: before %s, left alone", folder.path, since)
                 report.too_old.append(folder.path)
@@ -603,6 +636,8 @@ def convert_tree(
                     report,
                     dry_run=dry_run,
                     raw=report.raw,
+                    progress=progress,
+                    should_stop=should_stop,
                 )
             except (FolderError, CalibrationError) as error:
                 message = str(error)

@@ -163,6 +163,23 @@ gh auth login
 
 **Check:** `gh auth status` says you are logged in.
 
+## 9. Optional: a desktop shortcut to the window
+
+origin2sl also has a window (`uv run origin2sl gui`, [cli.md](cli.md) section 3).
+To open it with a double-click, make a desktop shortcut to the program
+`origin2sl-gui.exe`, which `uv sync` put in the `.venv\Scripts` folder. In
+PowerShell, from the origin2sl folder:
+
+```powershell
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut("$HOME\Desktop\origin2sl.lnk")
+$shortcut.TargetPath = "$PWD\.venv\Scripts\origin2sl-gui.exe"
+$shortcut.WorkingDirectory = "$PWD"
+$shortcut.Save()
+```
+
+**Check:** double-clicking **origin2sl** on the desktop opens the window, with no
+PowerShell window behind it.
+
 ## Done
 
 You are ready for the [user guide](user-guide.md). To get the newest version of

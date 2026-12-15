@@ -24,6 +24,8 @@ LIGHT_NAME = re.compile(r"light\d+\.fits", re.IGNORECASE)
 DARK_NAME = re.compile(r"dark\d*\.fits", re.IGNORECASE)
 FLAT_NAME = re.compile(r"flat\.fits", re.IGNORECASE)
 BIAS_NAME = re.compile(r"bias\d*\.fits", re.IGNORECASE)
+#: The session file the Origin writes in each folder (time zone, GPS).
+INFO_NAME = "info.json"
 
 #: The Origin names session folders ``<target>_<YYYY-MM-DD>_<HH-MM-SS>``.
 FOLDER_TIME = re.compile(r"_(\d{4}-\d{2}-\d{2})_\d{2}-\d{2}-\d{2}$")
@@ -54,6 +56,8 @@ class SessionFolder:
         The master dark and master flat.
     bias : FileInfo or None
         The master bias, if the folder has one.
+    info : FileInfo or None
+        The session's ``info.json``, if the folder has one.
     """
 
     path: PurePosixPath
@@ -62,6 +66,7 @@ class SessionFolder:
     dark: FileInfo
     flat: FileInfo
     bias: FileInfo | None
+    info: FileInfo | None = None
 
     @property
     def session_date(self) -> date:
@@ -140,6 +145,7 @@ def session_folder(
         dark=found["dark"][0],
         flat=found["flat"][0],
         bias=found["bias"][0] if found["bias"] else None,
+        info=next((f for f in files if f.name == INFO_NAME), None),
     )
 
 

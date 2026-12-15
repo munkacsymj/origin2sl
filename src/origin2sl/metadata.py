@@ -178,6 +178,42 @@ class FrameMetadata:
     warnings: list[str] = field(default_factory=list)
 
 
+def describe_site(header: Mapping, metadata: FrameMetadata) -> str:
+    """Say in words which site position and elevation a frame uses.
+
+    For example ``"40.0000° N, 75.0000° W (the frame's GPS); elevation 100 m
+    (settings)"``. The GUI shows it, so a wrong setting is noticed.
+
+    Parameters
+    ----------
+    header : Mapping
+        The light's FITS header.
+    metadata : FrameMetadata
+        What `frame_metadata` returned for it.
+
+    Returns
+    -------
+    str
+        The description.
+    """
+    values, sources = metadata.values, metadata.sources
+    if "site_lat" in values:
+        latitude = float(values["site_lat"])  # type: ignore[arg-type]
+        longitude = float(values["site_lon"])  # type: ignore[arg-type]
+        where = sources.get("site_lat", "settings")
+    else:
+        latitude = _header_float(header, "LATITUDE") or 0.0
+        longitude = _header_float(header, "LONGITUD") or 0.0
+        where = "the frame's GPS"
+    north = "N" if latitude >= 0 else "S"
+    east = "E" if longitude >= 0 else "W"
+    elevation = float(values["site_elev"])  # type: ignore[arg-type]
+    return (
+        f"{abs(latitude):.4f}° {north}, {abs(longitude):.4f}° {east} ({where}); "
+        f"elevation {elevation:g} m ({sources['site_elev']})"
+    )
+
+
 def _header_float(header: Mapping, key: str) -> float | None:
     value = header.get(key)
     if isinstance(value, int | float) and not isinstance(value, bool):

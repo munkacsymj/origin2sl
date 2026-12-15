@@ -24,7 +24,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from origin2sl.metadata import frame_metadata
+from origin2sl.metadata import describe_site, frame_metadata
 from origin2sl.runner import FrameSkippedError, FrameUnusableError
 
 if TYPE_CHECKING:
@@ -267,6 +267,10 @@ class BandaidProcessor:
             if text not in self._warned:
                 self._warned.add(text)
                 logger.warning("%s: %s", job.folder.path, text)
+        site = describe_site(job.header, metadata)
+        if site not in self._warned:  # once per folder, and when it changes
+            self._warned.add(site)
+            logger.info("%s: site %s", job.folder.path, site, extra={"site": site})
 
         result = process_frame(
             label, prep, user_specific_metadata=values, frame=frame, label=label

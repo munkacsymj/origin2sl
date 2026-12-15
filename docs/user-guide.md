@@ -28,6 +28,13 @@ After a night of observing:
 
 The rest of this guide explains each step, and what to do the first time.
 
+**Prefer a window to typing commands?** Run `uv run origin2sl gui` (or the desktop
+shortcut, [install-windows.md](install-windows.md) section 9). Choose where the
+images are (the Origin, or the FileZilla copy) and where the `.star` files go, then
+click **Convert**. It does the same as the commands below, shows the progress and
+the same summary, and can read straight from the Origin and keep the raw files.
+[cli.md](cli.md) section 3 explains each part of the window.
+
 ## 1. Copy the images
 
 Copy the night's *session folders* from the Origin to the computer with FileZilla,

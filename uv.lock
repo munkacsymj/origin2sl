@@ -4,11 +4,12 @@ requires-python = ">=3.12"
 
 [[package]]
 name = "aavso-starlist-schema"
-version = "0.1.dev73+gaddd8f13e"
-source = { git = "https://github.com/mwcraig/aavso-starlist-schema.git#addd8f13e13bfdf86224ef638babc5a52e95bb12" }
+version = "1.0.0rc1"
+source = { git = "https://github.com/AAVSO/public-utils.git?subdirectory=schemas%2Fstarlist&rev=aavso-starlist-schema-v1.0.0rc1#cd72199184ceb71339310093e80ac841570617a5" }
 dependencies = [
     { name = "astropy" },
     { name = "fire" },
+    { name = "numpy" },
     { name = "pydantic" },
 ]
 
@@ -86,8 +87,8 @@ wheels = [
 
 [[package]]
 name = "bandaid"
-version = "0.1.dev1019+g8d1ef884b"
-source = { git = "https://github.com/munkacsymj/bandaid?rev=8d1ef884b751aeccb85e26fa87c596066a987c10#8d1ef884b751aeccb85e26fa87c596066a987c10" }
+version = "0.1.dev1048+g0a0234fc8"
+source = { git = "https://github.com/munkacsymj/bandaid?rev=0a0234fc8f983bb7146c591747c1a5ca14b49880#0a0234fc8f983bb7146c591747c1a5ca14b49880" }
 dependencies = [
     { name = "aavso-starlist-schema" },
     { name = "astropy" },
@@ -1071,7 +1072,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "astropy" },
-    { name = "bandaid", git = "https://github.com/munkacsymj/bandaid?rev=8d1ef884b751aeccb85e26fa87c596066a987c10" },
+    { name = "bandaid", git = "https://github.com/munkacsymj/bandaid?rev=0a0234fc8f983bb7146c591747c1a5ca14b49880" },
     { name = "click" },
     { name = "numpy" },
 ]

@@ -103,7 +103,7 @@ def starlist_text(by_filter: dict) -> str:
     UnusableFrameError
         If no filter has a usable star.
     """
-    from aavso_starlist_schema import StarListSet
+    from aavso_starlist_schema import SCHEMA_VERSION, StarListSet
     from bandaid.photometry import eloy_to_starlist
     from bandaid.writers import usable_filters
 
@@ -121,7 +121,9 @@ def starlist_text(by_filter: dict) -> str:
         for name, table in by_filter.items()
         if name in usable
     ]
-    return StarListSet(star_lists=star_lists).model_dump_json(indent=2) + "\n"
+    # The schema (1.0.0 on) requires each document to state its version.
+    star_list_set = StarListSet(schema_version=SCHEMA_VERSION, star_lists=star_lists)
+    return star_list_set.model_dump_json(indent=2) + "\n"
 
 
 class BandaidProcessor:

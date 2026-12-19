@@ -326,7 +326,9 @@ turns them into variable-star measurements. It rejects a starlist it has already
 received (a duplicate).
 
 **Starlist schema (`aavso-starlist-schema`).** The formal definition of what a
-valid starlist must contain.
+valid starlist must contain. Each starlist states the schema version it follows
+(`schema_version`; 1.0.0 since December 2026). origin2sl writes the version of
+the schema package bandaid is pinned with.
 
 **STWG.** The AAVSO's Smart Telescope Working Group, which this project belongs to.
 

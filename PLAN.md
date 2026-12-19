@@ -181,7 +181,7 @@ Needs 3a's spec and staging for the end-to-end work. Work against the draft spec
 **3b exit gate:** against staging, a night converts and uploads unattended; a Wi-Fi dropout mid-upload resumes with no lost or duplicate starlists; a rejected file lands in needs-attention with its message; `sessions/done` is sent once per session. Then the same on production, for the first observer.
 
 **Phase 3 open questions** (from the design note):
-- Which schema version origin2sl writes, and how the pipeline team announces a new one.
+- Which schema version origin2sl writes, and how the pipeline team announces a new one. (For now it writes the version of the schema package bandaid is pinned with: 1.0.0 since #20, 2026-12-18.)
 - Production and staging base URLs, the Auth0 domain, origin2sl's client ID and the API audience.
 - Whether origin2sl should add or edit sites, or only read them.
 - Whether one installation may upload for more than one observer code.

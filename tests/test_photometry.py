@@ -4,6 +4,7 @@ The real thing needs the network (Gaia, model weights); it is run by hand on
 the sample tree (milestone 9 makes that an opt-in test).
 """
 
+import json
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 
@@ -214,6 +215,27 @@ def test_no_usable_star_after_the_cuts_is_unusable(monkeypatch):
     monkeypatch.setattr(writers, "usable_filters", lambda by_filter: [])
     with pytest.raises(FrameUnusableError, match="no stars survived"):
         starlist_text({"TG": None})
+
+
+def test_starlist_states_the_schema_version(monkeypatch):
+    # The starlist schema (1.0.0 on) refuses a StarListSet without its
+    # version, so every light would fail. Here the real StarListSet is used.
+    from aavso_starlist_schema import SCHEMA_VERSION, StarList
+    from bandaid import photometry as bandaid_photometry
+    from bandaid import writers
+
+    monkeypatch.setattr(writers, "usable_filters", lambda by_filter: ["TG"])
+    monkeypatch.setattr(
+        bandaid_photometry,
+        "eloy_to_starlist",
+        lambda table, meta, min_snr: StarList.model_construct(
+            observer="XYZ", staritems=[]
+        ),
+    )
+    table = SimpleNamespace(meta={"full_image_meta": {}})
+    data = json.loads(starlist_text({"TG": table}))
+    assert data["schema_version"] == SCHEMA_VERSION
+    assert [item["observer"] for item in data["star_lists"]] == ["XYZ"]
 
 
 def test_missing_metadata_stops_before_bandaid(monkeypatch):
